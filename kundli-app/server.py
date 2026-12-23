@@ -3,6 +3,7 @@
 
 Birth details are used for the calculation and never stored or logged.
 """
+import asyncio
 import gzip
 import json
 import os
@@ -11,6 +12,7 @@ import sys
 import time
 import unicodedata
 from collections import defaultdict, deque
+from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from html import escape
@@ -25,6 +27,7 @@ sys.path.insert(0, str(ROOT / "chart-service"))
 os.environ["CHART_API_KEY"] = secrets.token_urlsafe(32)
 sys.path.insert(0, str(HERE))
 import api as engine  # noqa: E402
+import market  # noqa: E402
 import tools  # noqa: E402
 
 from fastapi import FastAPI, HTTPException, Request  # noqa: E402
@@ -32,7 +35,23 @@ from fastapi.middleware.gzip import GZipMiddleware  # noqa: E402
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response  # noqa: E402
 from pydantic import BaseModel, ConfigDict, Field, ValidationError  # noqa: E402
 
-app = FastAPI(title="Flames of Shiva Kundli", docs_url=None, redoc_url=None, openapi_url=None)
+
+
+@asynccontextmanager
+async def running(_):
+    async def tidy():
+        while True:
+            await asyncio.sleep(20)
+            try:
+                await asyncio.to_thread(market.sweep)
+            except Exception as exc:
+                print("sweep failed:", type(exc).__name__, flush=True)
+    task = asyncio.create_task(tidy())
+    yield
+    task.cancel()
+
+
+app = FastAPI(lifespan=running, title="Flames of Shiva Kundli", docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 
@@ -65,12 +84,13 @@ def limit(request, bucket, count):
 
 @app.middleware("http")
 async def guard(request, call_next):
-    if request.method == "POST" and int(request.headers.get("content-length") or 8193) > 8192:
+    most = 65536 if request.url.path == "/api/m/wallet/webhook" else 8192
+    if request.method == "POST" and int(request.headers.get("content-length") or most + 1) > most:
         return JSONResponse({"error": "Request too large."}, 413)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
-    response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'"
+    response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self' https://checkout.razorpay.com; frame-src https://api.razorpay.com https://checkout.razorpay.com; connect-src 'self' https://*.razorpay.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.razorpay.com; object-src 'none'; base-uri 'none'; form-action 'self'"
     response.headers["Cache-Control"] = "no-store" if request.url.path.startswith("/api/") else "public, max-age=300"
     return response
 
@@ -163,6 +183,10 @@ async def chart(request: Request):
             raise HTTPException(422, "No Sookshma periods exist for that branch.")
         return periods
     return result
+
+
+market.limiter = limit
+app.include_router(market.router)
 
 
 class Spot(BaseModel):
@@ -270,7 +294,7 @@ async def calendar(request: Request):
 
 PUBLIC = {p: ROOT / "public" / p for p in ("kundli.js", "kundli-model.js", "kundli.css", "styles.css", "fonts.css", "AGPL-3.0.txt")}
 PUBLIC |= {"assets/" + n: ROOT / "public" / "assets" / n for n in ("kundli-emblem.webp", "kundli-wordmark.webp", *(f"font-{i}.ttf" for i in range(7)))}
-PUBLIC |= {n: HERE / "web" / n for n in ("app.js", "tools.js", "fields.js", "words.js", "tarot.js", "tarot-deck.js", "app.css", "source.html")}
+PUBLIC |= {n: HERE / "web" / n for n in ("app.js", "tools.js", "fields.js", "words.js", "tarot.js", "tarot-deck.js", "consult.js", "desk.js", "app.css", "source.html")}
 
 
 PAGES = {
@@ -291,6 +315,10 @@ PAGES = {
     "tarot-career": ("Career and money tarot reading", "A free four-card tarot pull about your work, your strengths and the next step."),
     "tarot-decision": ("Tarot for making a decision", "A free four-card tarot pull to compare two paths."),
     "tarot-celtic-cross": ("Celtic Cross tarot reading", "The classic ten-card tarot reading, free, in English and Hindi."),
+    "consult": ("Chat with an astrologer", "Talk to an astrologer by chat and pay by the minute. See rates, languages and reviews first."),
+    "how-it-works": ("How consultations, billing and refunds work", "How per-minute chats, wallet money, refunds and privacy work on Flames of Shiva."),
+    "join": ("Join as an astrologer", "Apply to offer paid chats on Flames of Shiva. Set your rate and choose when you are online."),
+    "astrologer": ("Astrologer", ""), "wallet": ("Wallet", ""), "chat": ("Chat", ""), "my-chats": ("My chats", ""), "account": ("Account", ""), "desk": ("Astrologer desk", ""), "admin": ("Admin", ""),
     "kundli": ("My kundli", ""), "kundli-saved": ("Saved charts", ""), "kundli-overview": ("Kundli", ""),
 }
 SHELL = (HERE / "web" / "index.html").read_text(encoding="utf-8")

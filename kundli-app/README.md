@@ -9,3 +9,16 @@ Open http://localhost:8000. Docker: `docker build -f kundli-app/Dockerfile -t ku
 Place data: GeoNames (CC BY 4.0), rebuilt with `build_places.py`.
 
 Tools: kundli, matching, panchang, dosha and Sade Sati, rashi, transits, festivals, tarot (seven pulls) and numerology, in English and Hindi. Calculations are in `tools.py`; run `python3 -m pytest kundli-app/tests`.
+
+## Consultations
+
+`market.py` holds accounts, wallet, queue, per-minute billing, payouts and admin; `store.py` is the database layer. All amounts are paise and every change is a ledger row.
+
+| Variable | Purpose |
+|---|---|
+| `DATABASE_URL` | Postgres. Without it, data lives in memory and is lost on restart |
+| `ADMIN_CODE` | 16+ characters. Entered once on the account page to open admin |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Turn on real payments (also needs `DATABASE_URL`) |
+| `RAZORPAY_WEBHOOK_SECRET` | Webhook at `/api/m/wallet/webhook`, event `payment.captured` |
+
+Until payments are on, the site runs in test mode with free credits. Clear test data in admin before going live. Tests: set `TEST_DATABASE_URL` to run them on Postgres.

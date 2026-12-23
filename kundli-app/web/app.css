@@ -102,3 +102,46 @@ html[lang="hi"] thead th { text-transform: none; letter-spacing: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .fresh .tr-turn { animation: none; } .tr-deck button { transition: none; } }
 .tr-home a:last-child { grid-column: 1 / -1; }
+.c-center { text-align: center; padding: 14px 0; } .c-center p { max-width: 56ch; margin-left: auto; margin-right: auto; } .c-center .k-loading { justify-content: center; }
+#t-root { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); }
+.t-result { margin-top: 0; }
+.c-list { display: grid; gap: 14px; }
+.c-person { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; gap: 18px; align-items: center; }
+a.c-person:hover { border-color: #b8aa88; }
+.c-person h2 { margin: 0; } .c-person p { margin: 2px 0; font-size: 14px; }
+.c-face { width: 58px; height: 58px; border-radius: 50%; background: #1b1c17; color: #e6c983; display: grid; place-items: center; font: 600 24px "Playfair Display", serif; }
+.c-side { display: grid; justify-items: end; gap: 6px; text-align: right; } .c-side small { color: #656e59; }
+.c-badge { font-size: 12px; padding: 4px 9px; border-radius: 5px; background: #ecece4; color: #55594e; font-weight: 500; }
+.c-online { background: #e3ecd5; color: #3c5426; } .c-busy { background: #f8e6d6; color: #8c402b; }
+.c-stars { color: #a06a16; }
+.c-bio { white-space: pre-line; margin-top: 18px !important; }
+.c-review + .c-review { border-top: 1px solid #e5e5dd; padding-top: 10px; }
+.c-filters { display: flex; flex-wrap: wrap; gap: 14px; align-items: end; } .c-filters:empty { display: none; } .c-filters label { font-size: 13px; color: #464d3c; } .c-filters select { display: block; min-width: 150px; margin-top: 5px; }
+.c-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 13px 0; border-top: 1px solid #e5e5dd; font-size: 14px; }
+.c-row:first-child { border-top: 0; } .c-row > span:first-child { min-width: 0; overflow-wrap: anywhere; } .c-row > span:last-child { text-align: right; flex-shrink: 0; }
+.kundli-mode .c-row small { display: block; color: #656e59; font-size: 13px; margin-top: 2px; } .c-plus { color: #3c5426; font-weight: 600; }
+.c-row input { border: 1px solid #d9ddcf; border-radius: 6px; padding: 10px; min-height: 42px; max-width: 160px; }
+.c-amounts { display: flex; flex-wrap: wrap; gap: 8px; }
+.c-room { display: flex; flex-direction: column; height: min(720px, calc(100dvh - 190px)); min-height: 440px; padding: 0; overflow: hidden; }
+.c-room header { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; border-bottom: 1px solid #e5e5dd; } .c-room header h2 { margin: 0; }
+.c-clock { font-size: 13px; color: #656e59; font-variant-numeric: tabular-nums; } .c-clock.low { color: #8c402b; font-weight: 600; }
+.c-birth { padding: 10px 18px; border-bottom: 1px solid #e5e5dd; font-size: 14px; max-height: 55%; overflow: auto; flex-shrink: 0; } .k-card > .c-birth { border: 0; padding: 0; max-height: none; } .c-birth summary { cursor: pointer; color: #72572c; }
+.c-kundli .k-chart { max-width: 340px; }
+.c-room .k-alert { margin: 10px 18px 0; } .c-help { margin: 10px 18px 0; padding: 4px 14px; border-radius: 8px; background: #eef2e4; }
+.c-log { flex: 1; overflow: auto; padding: 16px 18px; display: flex; flex-direction: column; gap: 8px; min-height: 90px; } .c-past { max-height: 480px; padding: 0; }
+.c-msg { max-width: 78%; align-self: flex-start; background: #f1efe5; border-radius: 12px 12px 12px 3px; padding: 9px 13px; } .c-msg.mine { align-self: flex-end; background: #80622f; border-radius: 12px 12px 3px 12px; }
+.kundli-mode .c-msg p { margin: 0; color: #292c2b; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.5; } .kundli-mode .c-msg.mine p { color: #fff; }
+.c-say { display: flex; gap: 8px; padding: 12px 18px; border-top: 1px solid #e5e5dd; } .c-say input { flex: 1; min-width: 0; border: 1px solid #d9ddcf; border-radius: 7px; padding: 10px 12px; font-size: 16px; background: #fffefa; }
+.kundli-mode textarea { background: #fffefa; color: #2f352b; border: 1px solid #d9ddcf; border-radius: 6px; padding: 10px 12px; width: 100%; font: inherit; font-size: 14px; resize: vertical; }
+.c-stars-in { display: inline-flex; flex-direction: row-reverse; } .c-stars-in input { position: absolute; opacity: 0; } .c-stars-in label { font-size: 34px; line-height: 1; padding: 4px; color: #cfcfbf; cursor: pointer; } .c-stars-in input:checked ~ label, .c-stars-in label:hover, .c-stars-in label:hover ~ label { color: #a06a16; } .c-stars-in input:focus-visible + label { outline: 2px solid #84652c; }
+.k-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.k-form > .field { margin-bottom: 16px; }
+.c-rules { padding-left: 20px; margin: 0; line-height: 1.7; } .c-rules li + li { margin-top: 6px; }
+.c-ready { list-style: none; padding: 0; margin: 0; } .c-ready li { padding: 8px 0; } .c-ready b { display: inline-block; min-width: 58px; color: #8c402b; } .c-ready .ok b { color: #3c5426; } .kundli-mode .c-ready small { color: #656e59; }
+.c-admin { padding: 18px 0; border-top: 1px solid #e5e5dd; } .c-admin:first-of-type { border-top: 0; } .c-admin .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin: 14px 0; }
+.c-owner { color: #656e59; font-size: 13px; } .kundli-mode details > summary { cursor: pointer; }
+.t-home .t-first + a { background: #f5f2e8; border-color: #e4ddca; }
+@media (max-width: 650px) { .c-person { grid-template-columns: 46px minmax(0, 1fr); gap: 12px; } .c-face { width: 46px; height: 46px; font-size: 19px; } .c-side { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; } .c-row { flex-wrap: wrap; } .c-room { height: calc(100dvh - 215px); min-height: 400px; } .c-msg { max-width: 88%; } .k-main:has(.c-room) .k-heading, .k-main:has(.c-room) .k-footnote { display: none; } }
+.c-room header { position: static; background: #fffffc; color: #292c2b; min-height: 0; height: auto; flex-shrink: 0; box-shadow: none; }
+.k-card.c-room > .c-birth { padding: 10px 18px; border-bottom: 1px solid #e5e5dd; max-height: 48%; }
+.c-room .c-log { min-height: 130px; }

@@ -4,6 +4,8 @@ import { escape as esc } from "/kundli-model.js";
 import { server, field, today, placeFields, momentFields, bindPlaces } from "/fields.js";
 import * as w from "/words.js";
 import { TAROT_VIEWS } from "/tarot.js";
+import { CONSULT_VIEWS } from "/consult.js";
+import { DESK_VIEWS } from "/desk.js";
 const { t } = w;
 
 const DELHI = { place: "Delhi, India", latitude: 28.65195, longitude: 77.23149, timezone: "Asia/Kolkata" };
@@ -13,6 +15,7 @@ const keepSpot = (s) => { spot = s; try { localStorage.setItem("fos-city", JSON.
 
 const LIST = () => [
   ["/birth-details", t("Full Kundli", "पूरी कुंडली"), t("All 16 charts, dashas and strengths.", "सभी 16 चार्ट, दशा और बल।")],
+  ["/consult", t("Talk to an Astrologer", "ज्योतिषी से बात"), t("Chat live and pay by the minute.", "लाइव चैट करें, प्रति मिनट भुगतान।")],
   ["/milan", t("Kundli Milan", "कुंडली मिलान"), t("36 gunas and Manglik check for marriage.", "विवाह के लिए 36 गुण और मांगलिक जाँच।")],
   ["/panchang", t("Panchang", "पंचांग"), t("Tithi, Rahu Kaal and Choghadiya for your town.", "आपके शहर की तिथि, राहु काल और चौघड़िया।")],
   ["/dosha", t("Dosha & Sade Sati", "दोष और साढ़े साती"), t("Manglik, Kaal Sarp and every Sade Sati date.", "मांगलिक, काल सर्प और साढ़े साती की तिथियाँ।")],
@@ -201,18 +204,25 @@ const VIEWS = {
   },
 };
 
-Object.assign(VIEWS, TAROT_VIEWS);
+Object.assign(VIEWS, TAROT_VIEWS, CONSULT_VIEWS, DESK_VIEWS);
+const UNDER_CONSULT = ["/astrologer", "/chat", "/my-chats", "/wallet", "/how-it-works", "/join"];
 
 export function mountTool(path, { profiles, toast, rerender }) {
   document.body.classList.add("kundli-mode");
   document.documentElement.lang = w.getLang();
   const main = document.querySelector("#main"), home = path === "/";
-  const [title, sub] = home ? [t("What would you like to know?", "आप क्या जानना चाहते हैं?"), t("Free Vedic tools, calculated for your own birth and town. No login.", "आपके जन्म और शहर के अनुसार निःशुल्क वैदिक गणना। लॉगिन नहीं चाहिए।")] : VIEWS[path].title();
-  const link = ([href, label]) => `<a href="${href}" ${href === path || (href === "/tarot" && path.startsWith("/tarot")) ? 'aria-current="page"' : ""}><span>${label}</span></a>`;
+  const [title, sub] = home ? [t("What would you like to know?", "आप क्या जानना चाहते हैं?"), t("Free Vedic tools, calculated for your own birth and town. The tools need no login.", "आपके जन्म और शहर के अनुसार निःशुल्क वैदिक गणना। टूल के लिए लॉगिन नहीं चाहिए।")] : VIEWS[path].title();
+  const link = ([href, label]) => `<a href="${href}" ${href === path || (href === "/tarot" && path.startsWith("/tarot")) || (href === "/consult" && UNDER_CONSULT.includes(path)) ? 'aria-current="page"' : ""}><span>${label}</span></a>`;
   const items = LIST();
-  main.innerHTML = `<div class="k-shell t-shell"><aside class="k-sidebar"><a class="k-brand" href="/"><img src="/assets/kundli-wordmark.webp" alt="Flames of Shiva"></a><nav aria-label="${t("Tools", "टूल")}">${[["/", t("All tools", "सभी टूल")], ...items].map(link).join("")}</nav></aside><div class="k-main"><header class="k-top"><a href="/" class="k-mobile-brand"><img src="/assets/kundli-wordmark.webp" alt="Flames of Shiva"></a><div class="k-segment t-lang" role="group" aria-label="Language / भाषा"><button type="button" data-lang="en" aria-pressed="${w.getLang() === "en"}" lang="en">English</button><button type="button" data-lang="hi" aria-pressed="${w.getLang() === "hi"}" lang="hi">हिंदी</button></div></header><div class="k-content"><div class="k-heading"><div><h1>${title}</h1><p>${sub}</p></div></div><div id="t-root"></div></div><p class="k-footnote"><a href="/source.html" target="_blank" rel="noopener">${t("Source code and credits", "सोर्स कोड और श्रेय")}</a></p></div><nav class="k-bottom" aria-label="${t("Quick links", "मुख्य लिंक")}">${[["/", t("All tools", "सभी टूल")], ...items.filter(([h]) => ["/birth-details", "/panchang", "/tarot"].includes(h))].map(link).join("")}</nav></div>`;
+  main.innerHTML = `<div class="k-shell t-shell"><aside class="k-sidebar"><a class="k-brand" href="/"><img src="/assets/kundli-wordmark.webp" alt="Flames of Shiva"></a><nav aria-label="${t("Tools", "टूल")}">${[["/", t("All tools", "सभी टूल")], ...items].map(link).join("")}</nav></aside><div class="k-main"><header class="k-top"><a href="/" class="k-mobile-brand"><img src="/assets/kundli-wordmark.webp" alt="Flames of Shiva"></a><div class="k-segment t-lang" role="group" aria-label="Language / भाषा"><button type="button" data-lang="en" aria-pressed="${w.getLang() === "en"}" lang="en">English</button><button type="button" data-lang="hi" aria-pressed="${w.getLang() === "hi"}" lang="hi">हिंदी</button></div></header><div class="k-content"><div class="k-heading"><div><h1>${title}</h1><p>${sub}</p></div></div><div id="t-root"></div></div><p class="k-footnote"><a href="/source.html" target="_blank" rel="noopener">${t("Source code and credits", "सोर्स कोड और श्रेय")}</a></p></div><nav class="k-bottom" aria-label="${t("Quick links", "मुख्य लिंक")}">${[["/", t("All tools", "सभी टूल")], ...items.filter(([h]) => ["/birth-details", "/consult", "/tarot"].includes(h))].map(link).join("")}</nav></div>`;
   main.querySelectorAll("[data-lang]").forEach((b) => (b.onclick = () => { w.setLang(b.dataset.lang); rerender(); }));
   const root = main.querySelector("#t-root");
   if (home) root.innerHTML = `<div class="t-home">${items.map(([href, label, text], i) => `<a class="k-card ${i ? "" : "t-first"}" href="${href}"><h2>${label}</h2><p>${text}</p></a>`).join("")}</div>`;
-  else VIEWS[path].show({ root, profiles, toast });
+  else {
+    const shown = VIEWS[path].show({ root, profiles, toast, rerender });
+    if (shown?.catch) {
+      if (!root.innerHTML) root.innerHTML = `<div class="k-loading" role="status"><span></span>${t("Opening…", "खुल रहा है…")}</div>`;
+      shown.catch((err) => { if (root.isConnected) root.innerHTML = `<p class="k-error" role="alert">${esc(err.message)}</p>`; });
+    }
+  }
 }

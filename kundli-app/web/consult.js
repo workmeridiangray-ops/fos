@@ -1,0 +1,287 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+/* global document, location, setTimeout, confirm */
+import { escape as esc, chartSVG } from "/kundli-model.js";
+import { server, field, placeFields, momentFields, bindPlaces } from "/fields.js";
+import * as w from "/words.js";
+const { t } = w;
+
+export const api = (path, body) => server("/m" + path, body);
+export const rupees = (p) => "₹" + new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(p / 100);
+export const when = (s) => (s ? new Intl.DateTimeFormat(t("en-IN", "hi-IN-u-nu-latn"), { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(new Date(s * 1000)) : "—");
+export const card = (title, inner, cls = "") => `<section class="k-card ${cls}">${title ? `<h2>${title}</h2>` : ""}${inner}</section>`;
+export const me = () => api("/me");
+const go = (href) => { const a = document.createElement("a"); a.href = href; document.body.append(a); a.click(); a.remove(); };
+export const here = () => new URLSearchParams(location.search);
+export const testNote = (m) => (m.mode === "test" ? `<p class="k-alert">${t("Test mode: no real money is used.", "परीक्षण मोड: असली पैसा नहीं लगता।")}${m.lasting ? "" : " " + t("Accounts and chats are wiped whenever the server restarts.", "सर्वर दोबारा शुरू होने पर खाते और चैट मिट जाते हैं।")}</p>` : "");
+export const signIn = (text) => card("", `<div class="c-center"><h2>${text}</h2><a class="k-button k-primary" href="/account?next=${encodeURIComponent(location.pathname + location.search)}">${t("Sign in or create an account", "साइन इन करें या खाता बनाएँ")}</a></div>`);
+export function submitting(form, work, toast) {
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const b = form.querySelector("[type=submit]");
+    b.disabled = true;
+    try { await work(form); } catch (err) { toast(err.message); } finally { b.disabled = false; }
+  };
+}
+// Repeats while the page is on screen, and never overlaps itself.
+export function every(root, ms, work) {
+  const tick = async () => {
+    if (!root.isConnected) return;
+    try { await work(); } catch { /* the next try may succeed */ }
+    setTimeout(tick, ms);
+  };
+  setTimeout(tick, ms);
+}
+const stars = (r) => (r.rating ? `<span class="c-stars" aria-label="${r.rating} / 5">★ ${r.rating}</span> <small>(${r.reviews})</small>` : `<small>${t("New", "नए")}</small>`);
+const STATUS = { online: ["Online", "ऑनलाइन"], busy: ["In a chat", "चैट में"], offline: ["Offline", "ऑफ़लाइन"] };
+const badge = (s) => `<span class="c-badge c-${s}">${t(...STATUS[s])}</span>`;
+const queue = (a) => (a.waiting ? t(`${a.waiting} waiting`, `${a.waiting} प्रतीक्षा में`) : "");
+const rate = (a) => `<b>${rupees(a.rate)}</b>/${t("min", "मिनट")}`;
+
+export const REASONS = {
+  customer_ended: ["Customer ended the chat", "ग्राहक ने चैट समाप्त की"], astrologer_ended: ["Astrologer ended the chat", "ज्योतिषी ने चैट समाप्त की"],
+  customer_left: ["Customer’s connection dropped", "ग्राहक का संपर्क टूट गया"], astrologer_left: ["Astrologer’s connection dropped", "ज्योतिषी का संपर्क टूट गया"],
+  balance: ["Time ran out", "समय समाप्त"], not_joined: ["Not joined in time", "समय पर नहीं जुड़े"], customer_cancelled: ["Cancelled", "रद्द किया"], astrologer_cancelled: ["Declined by astrologer", "ज्योतिषी ने स्वीकार नहीं किया"],
+};
+
+const VIEW = {
+  "/consult": {
+    title: () => [t("Chat with an astrologer", "ज्योतिषी से चैट करें"), t("See the rate first. Pay only for the minutes you use.", "पहले दर देखें। केवल उपयोग किए मिनट का भुगतान करें।")],
+    async show({ root }) {
+      const m = await me();
+      root.innerHTML = `${testNote(m)}<div class="c-bar"><div class="k-actions">${m.user ? `<a class="k-button" href="/wallet">${t("Wallet", "वॉलेट")} ${rupees(m.balance)}</a><a class="k-button" href="/my-chats">${t("My chats", "मेरी चैट")}</a><a class="k-button" href="/account">${esc(m.user.name.split(" ")[0])}</a>` : `<a class="k-button" href="/account">${t("Sign in", "साइन इन")}</a>`}<a class="k-button" href="/how-it-works">${t("How billing works", "बिलिंग कैसे होती है")}</a></div></div>${m.open_chat ? card("", `<div class="c-center"><h2>${t("You have an open chat", "आपकी एक चैट खुली है")}</h2><a class="k-button k-primary" href="/chat?id=${m.open_chat}">${t("Return to chat", "चैट पर लौटें")}</a></div>`) : ""}<div class="c-filters"></div><div class="c-list" aria-live="polite"></div>`;
+      const list = root.querySelector(".c-list"), filters = root.querySelector(".c-filters");
+      let rows = [], skill = "", tongue = "", only = false;
+      const paint = () => {
+        const shown = rows.filter((a) => (!skill || a.skills.includes(skill)) && (!tongue || a.languages.includes(tongue)) && (!only || a.status === "online"));
+        list.innerHTML = shown.length ? shown.map((a) => `<a class="k-card c-person" href="/astrologer?id=${a.id}"><span class="c-face" aria-hidden="true">${esc(a.name[0])}</span><div><h2>${esc(a.name)}</h2><p>${a.skills.map(esc).join(", ")}</p><p>${a.languages.map(esc).join(", ")} · ${t(`${a.years} years`, `${a.years} वर्ष`)}</p><p>${stars(a)}</p></div><div class="c-side">${badge(a.status)}<span>${rate(a)}</span><small>${queue(a)}</small></div></a>`).join("")
+          : card("", `<div class="c-center"><h2>${rows.length ? t("No one matches right now", "अभी कोई मेल नहीं") : t("Our first astrologers are joining", "हमारे पहले ज्योतिषी जुड़ रहे हैं")}</h2><p>${rows.length ? t("Clear a filter to see more people.", "और लोग देखने के लिए फ़िल्टर हटाएँ।") : t("Every astrologer is checked before they appear here. Meanwhile, all the free tools are open.", "हर ज्योतिषी की जाँच के बाद ही नाम यहाँ आता है। तब तक सभी निःशुल्क टूल उपलब्ध हैं।")}</p>${rows.length ? "" : `<a class="k-button" href="/join">${t("Are you an astrologer? Apply", "क्या आप ज्योतिषी हैं? आवेदन करें")}</a>`}</div>`);
+      };
+      const load = async () => {
+        rows = await api("/astrologers");
+        if (rows.length && !filters.innerHTML) {
+          const opts = (k) => [...new Set(rows.flatMap((a) => a[k]))].sort().map((x) => `<option>${esc(x)}</option>`).join("");
+          filters.innerHTML = `<label>${t("Skill", "विद्या")}<select data-s><option value="">${t("All", "सभी")}</option>${opts("skills")}</select></label><label>${t("Language", "भाषा")}<select data-l><option value="">${t("All", "सभी")}</option>${opts("languages")}</select></label><label class="checkbox"><input type="checkbox" data-o> ${t("Online now", "अभी ऑनलाइन")}</label>`;
+          filters.querySelector("[data-s]").onchange = (ev) => { skill = ev.target.value; paint(); };
+          filters.querySelector("[data-l]").onchange = (ev) => { tongue = ev.target.value; paint(); };
+          filters.querySelector("[data-o]").onchange = (ev) => { only = ev.target.checked; paint(); };
+        }
+        paint();
+      };
+      await load();
+      every(root.firstElementChild, 15000, load);
+    },
+  },
+  "/astrologer": {
+    title: () => [t("Astrologer", "ज्योतिषी"), ""],
+    async show({ root, profiles, toast }) {
+      const [a, m] = await Promise.all([api("/astrologers/" + encodeURIComponent(here().get("id"))), me()]);
+      const need = a.rate * m.min_minutes, free = m.user ? m.free : m.free_minutes > 0;
+      const why = a.status === "offline" ? t("Offline right now. Check back later.", "अभी ऑफ़लाइन हैं। बाद में देखें।") : m.open_chat ? t("Finish your open chat first.", "पहले अपनी खुली चैट समाप्त करें।") : m.user && !free && m.balance < need ? t(`You need at least ${rupees(need)} in your wallet, enough for ${m.min_minutes} minutes.`, `वॉलेट में कम से कम ${rupees(need)} चाहिए, यानी ${m.min_minutes} मिनट के लिए।`) : "";
+      root.innerHTML = `${testNote(m)}` + card("", `<div class="c-person c-big"><span class="c-face" aria-hidden="true">${esc(a.name[0])}</span><div><h2>${esc(a.name)}</h2><p>${a.skills.map(esc).join(", ")}</p><p>${a.languages.map(esc).join(", ")} · ${t(`${a.years} years’ experience`, `${a.years} वर्ष का अनुभव`)}</p><p>${stars(a)} · ${t(`${a.chats} chats here`, `यहाँ ${a.chats} चैट`)}</p></div><div class="c-side">${badge(a.status)}<span>${rate(a)}</span><small>${queue(a)}</small></div></div><p class="c-bio">${esc(a.bio)}</p>`) +
+        (!m.user ? signIn(free ? t(`Your first ${m.free_minutes} minutes are free`, `आपके पहले ${m.free_minutes} मिनट निःशुल्क`) : t("Sign in to start a chat", "चैट के लिए साइन इन करें")) : why ? card("", `<div class="c-center"><p>${why}</p>${m.open_chat ? `<a class="k-button k-primary" href="/chat?id=${m.open_chat}">${t("Return to chat", "चैट पर लौटें")}</a>` : a.status === "offline" ? "" : `<a class="k-button k-primary" href="/wallet?next=${encodeURIComponent("/astrologer?id=" + a.id)}">${t("Add money", "पैसे जोड़ें")}</a>`}</div>`)
+          : card(t("Your question and birth details", "आपका प्रश्न और जन्म विवरण"), `<form class="k-form"><div class="form-grid">${profiles.length ? `<label class="field full">${t("Use a saved profile", "सहेजी प्रोफ़ाइल चुनें")}<select data-p><option value="">${t("Enter new details", "नया विवरण भरें")}</option>${profiles.map((p) => `<option value="${esc(p.id)}">${esc(p.data.name)}</option>`).join("")}</select></label>` : ""}<label class="field full">${t("What would you like to ask?", "आप क्या पूछना चाहते हैं?")}<textarea name="topic" required maxlength="500" rows="3"></textarea></label>${momentFields()}${placeFields()}</div><p class="k-help">${free ? t(`Your first ${m.free_minutes} minutes are free. After that it’s ${rupees(a.rate)} a minute if you have money in your wallet; otherwise the chat ends.`, `पहले ${m.free_minutes} मिनट निःशुल्क। उसके बाद वॉलेट में पैसे हों तो ${rupees(a.rate)} प्रति मिनट, अन्यथा चैट समाप्त हो जाएगी।`) : t(`${rupees(a.rate)} a minute, charged as each minute begins.`, `${rupees(a.rate)} प्रति मिनट, हर मिनट शुरू होते ही कटेगा।`)} ${t("The astrologer sees your first name, question and birth details.", "ज्योतिषी को आपका पहला नाम, प्रश्न और जन्म विवरण दिखेगा।")}</p><button class="k-button k-primary" type="submit">${a.status === "busy" || a.waiting ? t("Join the queue", "कतार में लगें") : t("Ask for a chat", "चैट का अनुरोध करें")}</button></form>`)) +
+        card(t("Reviews", "समीक्षाएँ"), a.latest.length ? a.latest.map((r) => `<div class="c-review"><p><b>${esc(r.name)}</b> <span class="c-stars">${"★".repeat(r.rating)}</span> <small>${when(r.ended)}</small></p>${r.review ? `<p>${esc(r.review)}</p>` : ""}</div>`).join("") : `<p>${t("No reviews yet. Only people who finished a chat here can leave one.", "अभी कोई समीक्षा नहीं। केवल यहाँ चैट पूरी करने वाले ही लिख सकते हैं।")}</p>`);
+      const f = root.querySelector("form");
+      if (!f) return;
+      bindPlaces(toast);
+      const p = f.querySelector("[data-p]");
+      if (p) p.onchange = () => { const d = profiles.find((x) => x.id === p.value)?.data; if (d) for (const k of ["place", "date", "time", "timezone", "latitude", "longitude"]) f.elements[k].value = d[k]; };
+      submitting(f, async () => {
+        const v = (k) => f.elements[k].value;
+        const r = await api("/chats", { astrologer: a.id, topic: v("topic"), birth: { date: v("date"), time: v("time"), place: v("place"), timezone: v("timezone"), latitude: Number(v("latitude")), longitude: Number(v("longitude")) } });
+        go("/chat?id=" + r.id);
+      }, toast);
+    },
+  },
+  "/chat": { title: () => [t("Chat", "चैट"), ""], show: chatRoom },
+  "/my-chats": {
+    title: () => [t("My chats", "मेरी चैट"), ""],
+    async show({ root }) {
+      const m = await me();
+      if (!m.user) { root.innerHTML = signIn(t("Sign in to see your chats", "अपनी चैट देखने के लिए साइन इन करें")); return; }
+      const rows = await api("/chats");
+      root.innerHTML = card("", rows.length ? rows.map((c) => `<a class="c-row" href="/chat?id=${c.id}"><span><b>${esc(c.astrologer.name)}</b><small>${esc(c.topic)}</small></span><span>${when(c.created)}<small>${c.state === "ended" ? rupees(c.charged) : t(c.state === "missed" ? "Didn’t start" : "Open now", c.state === "missed" ? "शुरू नहीं हुई" : "अभी खुली")}</small></span></a>`).join("") : `<div class="c-center"><p>${t("Your chats will be kept here.", "आपकी चैट यहाँ रहेंगी।")}</p><a class="k-button k-primary" href="/consult">${t("Find an astrologer", "ज्योतिषी खोजें")}</a></div>`);
+    },
+  },
+  "/wallet": {
+    title: () => [t("Wallet", "वॉलेट"), t("Money you add is used for chats, one minute at a time.", "जोड़ा गया पैसा चैट में प्रति मिनट कटता है।")],
+    async show({ root, toast }) {
+      const m = await me();
+      if (!m.user) { root.innerHTML = signIn(t("Sign in to open your wallet", "वॉलेट के लिए साइन इन करें")); return; }
+      const x = await api("/wallet"), live = x.mode === "live";
+      const KIND = { topup: ["Money added", "पैसे जोड़े"], test: ["Test credits", "परीक्षण क्रेडिट"], chat: ["Chat", "चैट"], refund: ["Refund", "वापसी"] };
+      root.innerHTML = testNote(m) + `<div class="t-two">` + card(t("Balance", "शेष राशि"), `<p class="t-score"><b>${rupees(x.balance)}</b></p>`) +
+        card(live ? t("Add money", "पैसे जोड़ें") : t("Add test credits", "परीक्षण क्रेडिट जोड़ें"), `<div class="c-amounts">${(live ? [100, 200, 500, 1000, 2000] : [100, 200, 500]).map((a) => `<button type="button" class="k-button" data-a="${a * 100}">₹${a}</button>`).join("")}</div><p class="k-help">${live ? t("Paid securely through Razorpay (UPI, cards, netbanking).", "Razorpay से सुरक्षित भुगतान (UPI, कार्ड, नेटबैंकिंग)।") : t("These are for trying the site. They have no value.", "ये केवल आज़माने के लिए हैं, इनका कोई मूल्य नहीं।")}</p>`) + `</div>` +
+        card(t("History", "इतिहास"), x.lines.length ? x.lines.map((l) => `<div class="c-row"><span><b>${t(...KIND[l.kind])}</b><small>${when(l.created)}</small></span><span class="${l.amount > 0 ? "c-plus" : ""}">${l.amount > 0 ? "+" : "−"}${rupees(Math.abs(l.amount))}</span></div>`).join("") : `<p>${t("Nothing yet.", "अभी कुछ नहीं।")}</p>`);
+      const next = here().get("next"), done = () => go(next && /^\/[a-z]/.test(next) ? next : "/wallet");
+      root.querySelectorAll("[data-a]").forEach((b) => (b.onclick = async () => {
+        b.disabled = true;
+        try {
+          if (live) await payRazorpay(+b.dataset.a); else await api("/wallet/test", { amount: +b.dataset.a });
+          done();
+        } catch (err) { toast(err.message); } finally { b.disabled = false; }
+      }));
+    },
+  },
+  "/account": {
+    title: () => [t("Your account", "आपका खाता"), ""],
+    async show({ root, toast }) {
+      const m = await me(), next = here().get("next"), target = next && /^\/[a-z]/.test(next) ? next : "/consult";
+      if (m.user) {
+        const u = m.user;
+        root.innerHTML = card(esc(u.name), `<p>${esc(u.email)}</p><div class="k-actions"><a class="k-button" href="/wallet">${t("Wallet", "वॉलेट")} ${rupees(m.balance)}</a><a class="k-button" href="/my-chats">${t("My chats", "मेरी चैट")}</a>${u.astrologer ? `<a class="k-button" href="/desk">${t("Astrologer desk", "ज्योतिषी डेस्क")}</a>` : ""}${u.admin ? '<a class="k-button" href="/admin">Admin</a>' : ""}<button type="button" class="k-button" data-out>${t("Sign out", "साइन आउट")}</button></div>`) +
+          card("", `<details><summary>${t("Delete my account", "मेरा खाता हटाएँ")}</summary><p>${t("This removes your birth details, messages and reviews for good.", "इससे आपका जन्म विवरण, संदेश और समीक्षाएँ हमेशा के लिए हट जाएँगी।")}</p><form class="k-form" data-del>${field("password", t("Password", "पासवर्ड"), "password", "", 'required autocomplete="current-password"')}<button class="k-button" type="submit">${t("Delete account", "खाता हटाएँ")}</button></form></details>`) +
+          (u.admin ? "" : `<details class="c-owner"><summary>Site owner</summary><form class="k-form" data-claim>${field("code", "Owner code", "password", "", 'required autocomplete="off"')}<button class="k-button" type="submit">Open admin</button></form></details>`);
+        root.querySelector("[data-out]").onclick = async () => { await api("/logout", {}); go("/consult"); };
+        submitting(root.querySelector("[data-del]"), async (f) => { await api("/delete-account", { password: f.elements.password.value }); toast(t("Your account is deleted.", "आपका खाता हट गया।")); go("/"); }, toast);
+        const c = root.querySelector("[data-claim]");
+        if (c) submitting(c, async (f) => { await api("/admin/claim", { code: f.elements.code.value }); go("/admin"); }, toast);
+        return;
+      }
+      root.innerHTML = testNote(m) + `<div class="t-two">` + card(t("Create an account", "खाता बनाएँ"), `<form class="k-form" data-up>${field("name", t("Name", "नाम"), "text", "", 'required maxlength="80" autocomplete="name"')}${field("email", t("Email", "ईमेल"), "email", "", 'required maxlength="160" autocomplete="email"')}${field("password", t("Password (8 or more characters)", "पासवर्ड (कम से कम 8 अक्षर)"), "password", "", 'required minlength="8" maxlength="200" autocomplete="new-password"')}<label class="checkbox"><input type="checkbox" name="adult" required> ${t("I’m 18 or older and have read", "मैं 18 वर्ष या अधिक का हूँ और पढ़ लिया है")} <a href="/how-it-works" target="_blank"><u>${t("how billing and refunds work", "बिलिंग और वापसी के नियम")}</u></a></label><button class="k-button k-primary" type="submit">${t("Create account", "खाता बनाएँ")}</button></form>`) +
+        card(t("Sign in", "साइन इन"), `<form class="k-form" data-in>${field("email", t("Email", "ईमेल"), "email", "", 'required autocomplete="email"')}${field("password", t("Password", "पासवर्ड"), "password", "", 'required autocomplete="current-password"')}<button class="k-button k-primary" type="submit">${t("Sign in", "साइन इन")}</button></form>`) + `</div>`;
+      submitting(root.querySelector("[data-up]"), async (f) => { await api("/signup", { name: f.elements.name.value, email: f.elements.email.value, password: f.elements.password.value, adult: f.elements.adult.checked }); go(target); }, toast);
+      submitting(root.querySelector("[data-in]"), async (f) => { await api("/login", { email: f.elements.email.value, password: f.elements.password.value }); go(target); }, toast);
+    },
+  },
+  "/how-it-works": {
+    title: () => [t("How consultations work", "परामर्श कैसे काम करता है"), t("Billing, refunds and privacy in plain words.", "बिलिंग, वापसी और गोपनीयता, सरल शब्दों में।")],
+    async show({ root }) {
+      const m = await me();
+      const part = (h, items) => card(h, `<ul class="c-rules">${items.map((i) => `<li>${i}</li>`).join("")}</ul>`);
+      root.innerHTML = testNote(m) + part(t("Starting a chat", "चैट शुरू करना"), [
+        t("Pick an astrologer, write your question and add birth details. If they’re busy, you wait in their queue. Waiting is free.", "ज्योतिषी चुनें, प्रश्न लिखें और जन्म विवरण भरें। वे व्यस्त हों तो कतार में रहें। प्रतीक्षा निःशुल्क है।"),
+        t(`You need money for at least ${m.min_minutes} minutes to begin.`, `शुरू करने के लिए कम से कम ${m.min_minutes} मिनट की राशि चाहिए।`),
+        ...(m.free_minutes ? [t(`The first ${m.free_minutes} minutes of your first chat are free.`, `आपकी पहली चैट के पहले ${m.free_minutes} मिनट निःशुल्क हैं।`)] : [])]) +
+        part(t("Billing", "बिलिंग"), [
+          t("The clock starts only when both of you are in the chat.", "समय तभी शुरू होता है जब दोनों चैट में हों।"),
+          t("Each minute is charged as it begins. Time left is always on screen.", "हर मिनट शुरू होते ही कटता है। बचा समय स्क्रीन पर दिखता है।"),
+          t("If either connection drops for over a minute, the chat ends and you aren’t charged past the point where it dropped.", "किसी का संपर्क एक मिनट से अधिक टूटे तो चैट समाप्त होती है और उसके बाद का पैसा नहीं कटता।"),
+          t("If the astrologer never replies, you pay nothing.", "ज्योतिषी एक भी उत्तर न दें तो कुछ नहीं कटता।"),
+          t("When your money runs out, the chat stops. You never owe more than your balance.", "पैसा समाप्त होते ही चैट रुक जाती है। शेष राशि से अधिक कभी नहीं कटता।")]) +
+        part(t("Refunds", "वापसी"), [
+          t("Ask within 3 days from the chat page, for example for slow or irrelevant replies or a language problem.", "3 दिन के भीतर चैट पेज से अनुरोध करें, जैसे देर से या असंगत उत्तर, या भाषा की समस्या।"),
+          t("We read the reason and decide. Approved refunds go back to your wallet.", "हम कारण देखकर निर्णय लेते हैं। स्वीकृत राशि वॉलेट में लौटती है।"),
+          t("A prediction not coming true isn’t a reason for a refund.", "भविष्यवाणी सच न होना वापसी का कारण नहीं है।")]) +
+        part(t("Privacy and safety", "गोपनीयता और सुरक्षा"), [
+          t("The astrologer sees your first name, question and birth details, not your email. Phone numbers and links are hidden in messages.", "ज्योतिषी को आपका पहला नाम, प्रश्न और जन्म विवरण दिखता है, ईमेल नहीं। संदेशों में फ़ोन नंबर और लिंक छिपा दिए जाते हैं।"),
+          t("Chats are stored so you can reread them. Deleting your account removes them.", "चैट सहेजी जाती है ताकि आप फिर पढ़ सकें। खाता हटाने पर वह मिट जाती है।"),
+          t("Astrologers are independent. Their guidance is not medical, legal or financial advice.", "ज्योतिषी स्वतंत्र हैं। उनकी सलाह चिकित्सा, कानूनी या वित्तीय सलाह नहीं है।"),
+          t("If you’re thinking of harming yourself, call Tele-MANAS on 14416 in India, free and day or night.", "यदि स्वयं को हानि पहुँचाने के विचार आएँ तो भारत में टेली-मानस 14416 पर कॉल करें, निःशुल्क, दिन-रात।")]);
+    },
+  },
+};
+export const CONSULT_VIEWS = VIEW;
+
+function payRazorpay(amount) {
+  return new Promise((ok, no) => {
+    const begin = async () => {
+      try {
+        const o = await api("/wallet/order", { amount });
+        new globalThis.Razorpay({ key: o.key, order_id: o.order, amount: o.amount, currency: "INR", name: "Flames of Shiva", description: "Wallet", prefill: { name: o.name, email: o.email }, theme: { color: "#80622f" },
+          handler: (r) => api("/wallet/verify", r).then(ok, no), modal: { ondismiss: () => no(new Error(t("Payment cancelled. Nothing was added.", "भुगतान रद्द हुआ। कुछ नहीं जुड़ा।"))) } }).open();
+      } catch (err) { no(err); }
+    };
+    if (globalThis.Razorpay) { begin(); return; }
+    const s = document.createElement("script");
+    s.src = "https://checkout.razorpay.com/v1/checkout.js";
+    s.onload = begin;
+    s.onerror = () => no(new Error(t("Couldn’t open the payment page. Try again.", "भुगतान पेज नहीं खुला। फिर कोशिश करें।")));
+    document.head.append(s);
+  });
+}
+
+const WORRY = /suicid|kill (?:myself|me)|end my life|want to die|self.?harm|आत्महत्या|मरना चाह|जान दे|marna chaht|suside|khudkushi/i;
+
+async function chatRoom({ root, toast }) {
+  const id = encodeURIComponent(here().get("id") || "");
+  let last = 0, state = "", v, timer = 0;
+  const lines = [];
+  const load = async () => {
+    v = await api(`/chats/${id}?after=${last}`);
+    for (const m of v.messages) if (m.n > last) { lines.push(m); last = m.n; }
+    if (v.state !== state) { state = v.state; frame(); }
+    refresh();
+  };
+  const other = () => esc(v.me === "customer" ? v.astrologer.name : v.customer.name);
+  const bubble = (m) => `<div class="c-msg ${m.mine ? "mine" : ""}"><p>${esc(m.body)}</p></div>`;
+  function refresh() {
+    const log = root.querySelector(".c-log");
+    if (log) {
+      const have = log.childElementCount;
+      if (have < lines.length) { log.insertAdjacentHTML("beforeend", lines.slice(have).map(bubble).join("")); log.scrollTop = log.scrollHeight; }
+    }
+    if (state === "waiting") root.querySelector(".c-place").textContent = v.astrologer.status === "offline" ? t("The astrologer has gone offline. You can wait or cancel.", "ज्योतिषी ऑफ़लाइन हो गए हैं। प्रतीक्षा करें या रद्द करें।") : v.ahead ? t(`${v.ahead} ahead of you`, `आपसे आगे ${v.ahead}`) : t("You’re next", "अगली बारी आपकी है");
+    timer = v.seconds_left === null ? 0 : Date.now() + v.seconds_left * 1000;
+    clock();
+  }
+  const clock = () => {
+    const c = root.querySelector(".c-clock");
+    if (!c || !timer) return;
+    const s = Math.max(0, Math.round((timer - Date.now()) / 1000)), low = s < 120;
+    c.textContent = v.me === "customer" ? t(`${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} left`, `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} शेष`) : t(`Earned ${rupees(v.earned)}`, `कमाई ${rupees(v.earned)}`);
+    c.classList.toggle("low", low);
+    const add = root.querySelector(".c-low");
+    if (add) add.hidden = !(low && v.me === "customer");
+  };
+  function frame() {
+    const b = v.birth || {};
+    const birth = b.date ? `<details class="c-birth" ${v.me === "astrologer" && state !== "ended" ? "open" : ""}><summary>${v.me === "astrologer" ? t("Question and birth details", "प्रश्न और जन्म विवरण") : t("What you shared", "आपने जो बताया")}</summary><p>${esc(v.topic)}</p><p>${esc(b.date)} · ${esc(b.time)} · ${esc(b.place)}</p>${v.me === "astrologer" ? `<button type="button" class="k-button" data-kundli>${t("Open kundli", "कुंडली देखें")}</button><div class="c-kundli"></div>` : ""}</details>` : "";
+    if (state === "waiting" || state === "accepted") {
+      root.innerHTML = card("", `<div class="c-center"><div class="k-loading"><span></span>${t(`Waiting for ${other()}`, `${other()} की प्रतीक्षा`)}</div><h2 class="c-place">${state === "accepted" ? t("Connecting…", "जुड़ रहे हैं…") : ""}</h2><p>${t("Keep this page open. Waiting is free, and the clock starts only when you’re both here.", "यह पेज खुला रखें। प्रतीक्षा निःशुल्क है, समय दोनों के आने पर ही शुरू होगा।")}</p><button type="button" class="k-button" data-end>${t("Cancel request", "अनुरोध रद्द करें")}</button></div>`);
+    } else if (state === "active") {
+      root.innerHTML = `<section class="k-card c-room"><header><div><h2>${other()}</h2><span class="c-clock" role="timer"></span></div><button type="button" class="k-button" data-end>${t("End chat", "चैट समाप्त करें")}</button></header>${birth}<p class="k-alert c-low" hidden>${t("Under 2 minutes left.", "2 मिनट से कम शेष।")} <button type="button" class="k-button" data-add>${v.mode === "test" ? t("Add ₹100 test credits", "₹100 परीक्षण क्रेडिट जोड़ें") : t("Add ₹100", "₹100 जोड़ें")}</button></p><div class="c-help" hidden></div><div class="c-log" aria-live="polite"></div><form class="c-say"><input name="body" maxlength="2000" autocomplete="off" aria-label="${t("Message", "संदेश")}" placeholder="${t("Write a message", "संदेश लिखें")}"><button class="k-button k-primary" type="submit">${t("Send", "भेजें")}</button></form></section>`;
+      root.querySelector("[data-add]").onclick = async (ev) => { ev.target.disabled = true; try { if (v.mode === "test") await api("/wallet/test", { amount: 10000 }); else await payRazorpay(10000); await load(); } catch (err) { toast(err.message); } ev.target.disabled = false; };
+      const f = root.querySelector(".c-say");
+      submitting(f, async () => {
+        const body = f.elements.body.value.trim();
+        if (!body) return;
+        const r = await api(`/chats/${id}/message`, { body });
+        f.elements.body.value = "";
+        if (r.hidden) toast(t("Phone numbers, emails and links are hidden to protect you both.", "दोनों की सुरक्षा के लिए फ़ोन नंबर, ईमेल और लिंक छिपा दिए जाते हैं।"));
+        if (WORRY.test(body)) {
+          const h = root.querySelector(".c-help");
+          h.hidden = false;
+          h.innerHTML = `<p><b>${t("You matter more than any chart.", "आप किसी भी कुंडली से अधिक महत्वपूर्ण हैं।")}</b> ${t("If you’re thinking of harming yourself, please talk to someone now. In India, call Tele-MANAS on", "यदि स्वयं को हानि पहुँचाने के विचार आ रहे हैं, तो अभी किसी से बात करें। भारत में टेली-मानस को कॉल करें:")} <a href="tel:14416"><u>14416</u></a>${t(". It’s free, day or night. In an emergency call", "। यह निःशुल्क है, दिन-रात। आपात स्थिति में")} <a href="tel:112"><u>112</u></a>.</p>`;
+        }
+        await load();
+        f.elements.body.focus();
+      }, toast);
+    } else {
+      const ended = state === "ended", mine = v.me === "customer", minutes = v.started ? Math.max(1, Math.ceil((v.ended - v.started) / 60)) : 0;
+      root.innerHTML = card(ended ? t(`Chat with ${other()}`, `${other()} के साथ चैट`) : t("This chat didn’t start", "यह चैट शुरू नहीं हुई"), `<p>${t(...(REASONS[v.reason] || ["", ""]))}${ended ? ` · ${t(`${minutes} min`, `${minutes} मिनट`)} · ${mine ? t(`Charged ${rupees(v.charged)}`, `कटे ${rupees(v.charged)}`) : t(`Earned ${rupees(v.earned)}`, `कमाई ${rupees(v.earned)}`)}${v.refunded ? " · " + t("Refunded", "राशि लौटाई गई") : ""}` : t(". Nothing was charged.", "। कुछ नहीं कटा।")}</p><div class="k-actions"><a class="k-button k-primary" href="${mine ? "/consult" : "/desk"}">${mine ? t("Astrologers", "ज्योतिषी") : t("Back to desk", "डेस्क पर लौटें")}</a></div>`) +
+        (ended && mine && !v.rating ? card(t("How was it?", "अनुभव कैसा रहा?"), `<form class="k-form" data-rate><div class="c-stars-in" role="radiogroup" aria-label="${t("Rating", "रेटिंग")}">${[5, 4, 3, 2, 1].map((n) => `<input type="radio" name="rating" id="r${n}" value="${n}" required><label for="r${n}" title="${n}"><span class="k-sr-only">${n}</span>★</label>`).join("")}</div><label class="field">${t("Review (optional, shown publicly with your first name)", "समीक्षा (ऐच्छिक, आपके पहले नाम के साथ सबको दिखेगी)")}<textarea name="review" maxlength="600" rows="3"></textarea></label><button class="k-button k-primary" type="submit">${t("Send review", "समीक्षा भेजें")}</button></form>`) : "") +
+        (lines.length ? card(t("Messages", "संदेश"), `<div class="c-log c-past">${lines.map(bubble).join("")}</div>`) : "") + (birth ? card("", birth) : "") +
+        (ended && mine && v.charged ? card(t("Problem with this chat?", "चैट में समस्या?"), v.refund ? `<p>${{ open: t("Your refund request is being reviewed.", "आपका अनुरोध देखा जा रहा है।"), approved: t("Refund approved. It’s in your wallet.", "राशि आपके वॉलेट में लौटा दी गई।"), declined: t("This refund request was declined.", "यह अनुरोध स्वीकार नहीं हुआ।") }[v.refund]}</p>` : `<form class="k-form" data-refund><label class="field">${t("What went wrong?", "क्या समस्या हुई?")}<textarea name="reason" required minlength="5" maxlength="600" rows="2"></textarea></label><button class="k-button" type="submit">${t("Ask for a refund", "राशि वापसी माँगें")}</button></form>`) : "");
+      const r = root.querySelector("[data-rate]"), q = root.querySelector("[data-refund]");
+      const again = async () => { state = ""; await load(); };
+      if (r) submitting(r, async () => { await api(`/chats/${id}/rate`, { rating: +r.elements.rating.value, review: r.elements.review.value }); toast(t("Thank you.", "धन्यवाद।")); await again(); }, toast);
+      if (q) submitting(q, async () => { await api(`/chats/${id}/refund`, { reason: q.elements.reason.value }); await again(); }, toast);
+    }
+    const end = root.querySelector("[data-end]");
+    if (end) end.onclick = async () => {
+      if (state === "active" && !confirm(t("End this chat now?", "क्या चैट अभी समाप्त करें?"))) return;
+      end.disabled = true;
+      try { await api(`/chats/${id}/end`, {}); await load(); } catch (err) { toast(err.message); end.disabled = false; }
+    };
+    const k = root.querySelector("[data-kundli]");
+    if (k) k.onclick = async () => {
+      k.disabled = true;
+      try {
+        const { place, ...moment } = v.birth;
+        void place;
+        const c = await server("/chart", moment), D = c.D1, dash = Object.values(c.Dashas.Vimshottari.mahadashas).concat().find((p) => new Date(p.startDate) <= new Date() && new Date(p.endDate) > new Date());
+        root.querySelector(".c-kundli").innerHTML = `<p>${t("Lagna", "लग्न")} ${esc(D.ascendant.sign)} · ${t("Moon", "चंद्र")} ${esc(D.planets.Moon.sign)}, ${esc(D.planets.Moon.nakshatra)} ${D.planets.Moon.pada}${dash ? ` · ${esc(dash.lord)} ${t("Mahadasha to", "महादशा,")} ${dash.endDate.slice(0, 10)}` : ""}</p><div class="t-two"><div>${chartSVG(D, "north", "D1")}<p class="k-chart-caption">D1</p></div><div>${chartSVG(c.D9, "north", "D9")}<p class="k-chart-caption">D9</p></div></div>`;
+        k.remove();
+      } catch (err) { toast(err.message); k.disabled = false; }
+    };
+  }
+  const m = await me();
+  if (!m.user) { root.innerHTML = signIn(t("Sign in to open this chat", "चैट खोलने के लिए साइन इन करें")); return; }
+  await load();
+  const hold = document.createElement("i");
+  hold.hidden = true;
+  root.after(hold);
+  every(hold, 2500, async () => { if (state === "waiting" || state === "accepted" || state === "active") await load(); });
+  every(hold, 1000, async () => clock());
+}
