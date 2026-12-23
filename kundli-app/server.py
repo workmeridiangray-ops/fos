@@ -38,7 +38,7 @@ def fold(text):
 
 
 PLACES = []
-with gzip.open(HERE / "data" / "places.tsv.gz", "rt", encoding="utf-8") as source:
+with gzip.open(HERE / "places.tsv.gz", "rt", encoding="utf-8") as source:
     for line in source:  # already ordered by population
         name, admin, country, lat, lon, zone, alts = line.rstrip("\n").split("\t")
         PLACES.append((fold(name), "|" + fold(alts), fold(f"{admin} {country}"), name, admin, country, lat, lon, zone))
