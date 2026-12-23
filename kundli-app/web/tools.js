@@ -3,6 +3,7 @@
 import { escape as esc } from "/kundli-model.js";
 import { server, field, today, placeFields, momentFields, bindPlaces } from "/fields.js";
 import * as w from "/words.js";
+import { TAROT_VIEWS } from "/tarot.js";
 const { t } = w;
 
 const DELHI = { place: "Delhi, India", latitude: 28.65195, longitude: 77.23149, timezone: "Asia/Kolkata" };
@@ -18,6 +19,7 @@ const LIST = () => [
   ["/rashi", t("Rashi & Name Letters", "राशि और नाम अक्षर"), t("Moon sign, birth star and baby name letters.", "चंद्र राशि, नक्षत्र और शिशु नाम के अक्षर।")],
   ["/gochar", t("Today’s Transits", "आज का गोचर"), t("Where the planets are now on your chart.", "आपकी कुंडली पर ग्रहों की आज की स्थिति।")],
   ["/festivals", t("Festivals & Vrat", "त्योहार और व्रत"), t("Ekadashi, Purnima and festival dates.", "एकादशी, पूर्णिमा और त्योहारों की तिथियाँ।")],
+  ["/tarot", t("Tarot", "टैरो"), t("Daily card, yes or no, love, career and more.", "आज का कार्ड, हाँ या नहीं, प्रेम, करियर और अन्य।")],
   ["/numerology", t("Numerology", "अंक ज्योतिष"), t("Mulank, Bhagyank, name and mobile number.", "मूलांक, भाग्यांक, नाम और मोबाइल अंक।")],
 ];
 export const isTool = (path) => path === "/" || Object.hasOwn(VIEWS, path);
@@ -199,14 +201,16 @@ const VIEWS = {
   },
 };
 
+Object.assign(VIEWS, TAROT_VIEWS);
+
 export function mountTool(path, { profiles, toast, rerender }) {
   document.body.classList.add("kundli-mode");
   document.documentElement.lang = w.getLang();
   const main = document.querySelector("#main"), home = path === "/";
   const [title, sub] = home ? [t("What would you like to know?", "आप क्या जानना चाहते हैं?"), t("Free Vedic tools, calculated for your own birth and town. No login.", "आपके जन्म और शहर के अनुसार निःशुल्क वैदिक गणना। लॉगिन नहीं चाहिए।")] : VIEWS[path].title();
-  const link = ([href, label]) => `<a href="${href}" ${href === path ? 'aria-current="page"' : ""}><span>${label}</span></a>`;
+  const link = ([href, label]) => `<a href="${href}" ${href === path || (href === "/tarot" && path.startsWith("/tarot")) ? 'aria-current="page"' : ""}><span>${label}</span></a>`;
   const items = LIST();
-  main.innerHTML = `<div class="k-shell t-shell"><aside class="k-sidebar"><a class="k-brand" href="/"><img src="/assets/kundli-wordmark.webp" alt="Flames of Shiva"></a><nav aria-label="${t("Tools", "टूल")}">${[["/", t("All tools", "सभी टूल")], ...items].map(link).join("")}</nav></aside><div class="k-main"><header class="k-top"><a href="/" class="k-mobile-brand"><img src="/assets/kundli-wordmark.webp" alt="Flames of Shiva"></a><div class="k-segment t-lang" role="group" aria-label="Language / भाषा"><button type="button" data-lang="en" aria-pressed="${w.getLang() === "en"}" lang="en">English</button><button type="button" data-lang="hi" aria-pressed="${w.getLang() === "hi"}" lang="hi">हिंदी</button></div></header><div class="k-content"><div class="k-heading"><div><h1>${title}</h1><p>${sub}</p></div></div><div id="t-root"></div></div><p class="k-footnote"><a href="/source.html" target="_blank" rel="noopener">${t("Source code and credits", "सोर्स कोड और श्रेय")}</a></p></div><nav class="k-bottom" aria-label="${t("Quick links", "मुख्य लिंक")}">${[["/", t("All tools", "सभी टूल")], ...items.slice(0, 3)].map(link).join("")}</nav></div>`;
+  main.innerHTML = `<div class="k-shell t-shell"><aside class="k-sidebar"><a class="k-brand" href="/"><img src="/assets/kundli-wordmark.webp" alt="Flames of Shiva"></a><nav aria-label="${t("Tools", "टूल")}">${[["/", t("All tools", "सभी टूल")], ...items].map(link).join("")}</nav></aside><div class="k-main"><header class="k-top"><a href="/" class="k-mobile-brand"><img src="/assets/kundli-wordmark.webp" alt="Flames of Shiva"></a><div class="k-segment t-lang" role="group" aria-label="Language / भाषा"><button type="button" data-lang="en" aria-pressed="${w.getLang() === "en"}" lang="en">English</button><button type="button" data-lang="hi" aria-pressed="${w.getLang() === "hi"}" lang="hi">हिंदी</button></div></header><div class="k-content"><div class="k-heading"><div><h1>${title}</h1><p>${sub}</p></div></div><div id="t-root"></div></div><p class="k-footnote"><a href="/source.html" target="_blank" rel="noopener">${t("Source code and credits", "सोर्स कोड और श्रेय")}</a></p></div><nav class="k-bottom" aria-label="${t("Quick links", "मुख्य लिंक")}">${[["/", t("All tools", "सभी टूल")], ...items.filter(([h]) => ["/birth-details", "/panchang", "/tarot"].includes(h))].map(link).join("")}</nav></div>`;
   main.querySelectorAll("[data-lang]").forEach((b) => (b.onclick = () => { w.setLang(b.dataset.lang); rerender(); }));
   const root = main.querySelector("#t-root");
   if (home) root.innerHTML = `<div class="t-home">${items.map(([href, label, text], i) => `<a class="k-card ${i ? "" : "t-first"}" href="${href}"><h2>${label}</h2><p>${text}</p></a>`).join("")}</div>`;

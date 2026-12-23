@@ -270,7 +270,7 @@ async def calendar(request: Request):
 
 PUBLIC = {p: ROOT / "public" / p for p in ("kundli.js", "kundli-model.js", "kundli.css", "styles.css", "fonts.css", "AGPL-3.0.txt")}
 PUBLIC |= {"assets/" + n: ROOT / "public" / "assets" / n for n in ("kundli-emblem.webp", "kundli-wordmark.webp", *(f"font-{i}.ttf" for i in range(7)))}
-PUBLIC |= {n: HERE / "web" / n for n in ("app.js", "tools.js", "fields.js", "words.js", "app.css", "source.html")}
+PUBLIC |= {n: HERE / "web" / n for n in ("app.js", "tools.js", "fields.js", "words.js", "tarot.js", "tarot-deck.js", "app.css", "source.html")}
 
 
 PAGES = {
@@ -283,6 +283,14 @@ PAGES = {
     "gochar": ("Gochar: today's planet transits on your chart", "Where each planet is today, counted from your Moon sign and ascendant."),
     "festivals": ("Hindu festival and Ekadashi dates for your city", "Ekadashi, Purnima, Pradosh, Sankashti and major festival dates calculated for your town."),
     "numerology": ("Numerology: Mulank, Bhagyank, name and mobile number", "Work out your Mulank, Bhagyank, name number and mobile number total."),
+    "tarot": ("Free Tarot reading: 7 kinds of pull", "Pull tarot cards online: daily card, yes or no, past present future, love, career, decision and Celtic Cross. English and Hindi."),
+    "tarot-daily": ("Tarot card of the day", "Pull one tarot card for today and see what it asks you to think about."),
+    "tarot-yes-no": ("Yes or No tarot", "Ask one clear question and pull one card for a yes, no or not yet."),
+    "tarot-three-card": ("Past, Present, Future tarot reading", "A free three-card tarot pull for how a situation is moving."),
+    "tarot-love": ("Love tarot reading", "A free four-card tarot pull about you, the other person and the bond between you."),
+    "tarot-career": ("Career and money tarot reading", "A free four-card tarot pull about your work, your strengths and the next step."),
+    "tarot-decision": ("Tarot for making a decision", "A free four-card tarot pull to compare two paths."),
+    "tarot-celtic-cross": ("Celtic Cross tarot reading", "The classic ten-card tarot reading, free, in English and Hindi."),
     "kundli": ("My kundli", ""), "kundli-saved": ("Saved charts", ""), "kundli-overview": ("Kundli", ""),
 }
 SHELL = (HERE / "web" / "index.html").read_text(encoding="utf-8")

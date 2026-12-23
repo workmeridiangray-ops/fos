@@ -56,3 +56,49 @@ html[lang="hi"] thead th { text-transform: none; letter-spacing: 0; }
 .t-result td, .t-result tbody th { font-size: 14px; }
 .t-result td:last-child { white-space: normal; }
 @media (max-width: 650px) { .t-result th, .t-result td { padding: 12px 8px; } }
+.tc-svg { display: block; width: 100%; height: auto; }
+.tc-paper { fill: #fbf6e9; stroke: #cdb98d; }
+.tc-dark { fill: #1b1c17; stroke: #1b1c17; }
+.tc-rule { fill: none; stroke: #b0904f; stroke-width: 1; }
+.tc-num, .tc-name { text-anchor: middle; fill: #292c2b; font-family: "Playfair Display", "Noto Serif Devanagari", serif; }
+.tc-num { font-size: 16px; }
+.tc-name { font-size: 13px; }
+.tc-art { fill: none; stroke: #6e5429; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.tc-art .f { fill: #e6c983; }
+.tc-art .h { fill: #cf6a35; }
+.tc-wands { stroke: #a4481c; stroke-width: 2; } .tc-cups { stroke: #80622f; } .tc-swords { stroke: #3f4238; } .tc-swords .f { fill: #dcdccf; } .tc-pentacles { stroke: #80622f; }
+.tc-back { stroke: #c9a55f; stroke-width: 1.2; }
+.tr-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 20px; margin-top: 10px; }
+.tr-next { font-weight: 600; font-size: 17px; color: #292c2b !important; }
+.tr-deck { display: flex; flex-wrap: wrap; padding: 14px 34px 14px 0; margin-bottom: 14px; row-gap: 12px; }
+.tr-deck button { width: 60px; margin-right: -34px; padding: 0; border: 0; background: none; border-radius: 6px; transition: transform .18s ease-out; }
+.tr-deck button:hover, .tr-deck button:focus-visible { transform: translateY(-8px); }
+.tr-deck button.on { transform: translateY(-14px); }
+.tr-deck button.on .tc-dark { fill: #80622f; }
+.tr-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 30px 24px; }
+.tr-list.one .tr-item { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 30px; align-items: center; }
+.tr-card { width: 150px; margin-bottom: 16px; perspective: 900px; }
+.one .tr-card { width: 200px; margin: 0; }
+.tr-turn { position: relative; transform-style: preserve-3d; transform: rotateY(180deg); }
+.fresh .tr-turn { animation: tr-turn .7s ease-in-out calc(var(--i) * .16s) backwards; }
+@keyframes tr-turn { from { transform: rotateY(0); } }
+.tr-side { backface-visibility: hidden; }
+.tr-face { position: absolute; inset: 0; transform: rotateY(180deg); }
+.down .tr-face { transform: rotateY(180deg) rotate(180deg); }
+.tr-spot { font-size: 13px; color: #72572c; font-weight: 600; }
+.kundli-mode .tr-item h3 { margin: 4px 0 6px; font-size: 20px; }
+.tr-item h3 small { font-size: 13px; font-weight: 400; color: #656e59; }
+.tr-item p { margin: 0; color: #3d4039; }
+.tr-question { font-size: 20px; color: #292c2b !important; margin: 0 !important; }
+.tr-reading { margin-top: 0; }
+.tr-fan { display: flex; height: 92px; margin-bottom: 14px; }
+.tr-fan svg { width: 54px; margin-right: -30px; }
+@media (max-width: 650px) {
+  .tr-deck button { width: 50px; margin-right: -28px; } .tr-deck { padding-right: 28px; }
+  .tr-list { grid-template-columns: 1fr; }
+  .tr-item, .tr-list.one .tr-item { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 18px; align-items: start; }
+  .tr-card, .one .tr-card { width: 112px; margin: 0; }
+  .tr-fan { height: 68px; } .tr-fan svg { width: 40px; margin-right: -24px; }
+}
+@media (prefers-reduced-motion: reduce) { .fresh .tr-turn { animation: none; } .tr-deck button { transition: none; } }
+.tr-home a:last-child { grid-column: 1 / -1; }

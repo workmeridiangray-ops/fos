@@ -8,4 +8,4 @@ Account-free public version of the kundli module. It reuses `public/kundli.js` a
 Open http://localhost:8000. Docker: `docker build -f kundli-app/Dockerfile -t kundli . && docker run -p 8080:8080 kundli` from the repository root.
 Place data: GeoNames (CC BY 4.0), rebuilt with `build_places.py`.
 
-Tools: kundli, matching, panchang, dosha and Sade Sati, rashi, transits, festivals and numerology, in English and Hindi. Calculations are in `tools.py`; run `python3 -m pytest kundli-app/tests`.
+Tools: kundli, matching, panchang, dosha and Sade Sati, rashi, transits, festivals, tarot (seven pulls) and numerology, in English and Hindi. Calculations are in `tools.py`; run `python3 -m pytest kundli-app/tests`.
