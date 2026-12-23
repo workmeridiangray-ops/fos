@@ -102,7 +102,8 @@ export async function mountKundli(context) {
         : "overview";
   const nav = () =>
     standalone
-      ? link("/birth-details", "New kundli", "plus", mode === "create") +
+      ? link("/", "All tools", "star") +
+        link("/birth-details", "New kundli", "plus", mode === "create") +
         link("/kundli", "My kundli", "chart", mode === "overview") +
         link("/kundli-saved", "Saved charts", "saved", mode === "saved")
       : link("/customer-dashboard", "Dashboard", "home") +
@@ -474,7 +475,10 @@ export async function mountKundli(context) {
         heading(
           "Your cosmic overview",
           "Your birth chart. A starting point for deeper understanding.",
-          button(icon("print") + " Print / Save PDF", "print") +
+          (context.shareChart
+            ? button("Share image", "share")
+            : "") +
+            button(icon("print") + " Print / Save PDF", "print") +
             '<a class="k-button k-primary" href="/birth-details">' +
             icon("plus") +
             " New chart</a>",
@@ -496,6 +500,17 @@ export async function mountKundli(context) {
             "",
           )}</nav><div class="k-tab-body">${tab === "overview" ? overview() : tab === "planets" ? `<section class="k-card"><div class="k-card-heading"><h2>Planetary positions · ${division}</h2></div>${chartCard()}${planetTable(data[division])}</section>` : tab === "dashas" ? dashas() : tab === "strengths" ? strengths() : tab === "ashtakavarga" ? `<section class="k-card"><h2>Ashtakavarga</h2><p>Individual planetary contributions and their total. These arrays follow the engine’s D1 house order, starting with ${e(data.D1.ascendant.sign)}.</p>${avTable(data)}</section>` : tab === "groups" ? groups() : panchang() + assumptions()}</div><p class="k-footnote">Calculated from your birth details · ${e(data.calculation_settings.ayanamsa)} · ${e(data.calculation_settings.ephemeris)}</p><div id="k-print-slot"></div><dialog class="k-chart-dialog" aria-label="Expanded divisional chart"><div class="k-dialog-head"><h2>Explore your chart</h2>${button("Close", "close-dialog")}</div><div id="k-dialog-content"></div></dialog>`;
       const actions = {
+        share: () =>
+          context.shareChart({
+            svg: chartSVG(data[division], style, DIVISIONS[division]),
+            title: `${DIVISIONS[division]} · ${division}`,
+            name: row.input.name,
+            lines: [
+              `${data.D1.ascendant.sign} ascendant`,
+              `Moon in ${data.D1.planets.Moon.sign}`,
+              `${data.D1.planets.Moon.nakshatra}, pada ${data.D1.planets.Moon.pada}`,
+            ],
+          }),
         print: () => {
           content.querySelector("#k-print-slot").innerHTML = printReport();
           window.print();

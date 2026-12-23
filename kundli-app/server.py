@@ -11,7 +11,9 @@ import sys
 import time
 import unicodedata
 from collections import defaultdict, deque
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+from functools import lru_cache
+from html import escape
 from pathlib import Path
 from zoneinfo import ZoneInfo
 import re
@@ -21,11 +23,13 @@ ROOT = HERE.parent
 sys.path.insert(0, str(ROOT / "chart-service"))
 # The bundled chart service stays key-protected; this process is its only caller.
 os.environ["CHART_API_KEY"] = secrets.token_urlsafe(32)
+sys.path.insert(0, str(HERE))
 import api as engine  # noqa: E402
+import tools  # noqa: E402
 
 from fastapi import FastAPI, HTTPException, Request  # noqa: E402
 from fastapi.middleware.gzip import GZipMiddleware  # noqa: E402
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse  # noqa: E402
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response  # noqa: E402
 from pydantic import BaseModel, ConfigDict, Field, ValidationError  # noqa: E402
 
 app = FastAPI(title="Flames of Shiva Kundli", docs_url=None, redoc_url=None, openapi_url=None)
@@ -161,20 +165,151 @@ async def chart(request: Request):
     return result
 
 
+class Spot(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    timezone: str = Field(min_length=1, max_length=100)
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+
+
+class DaySpot(Spot):
+    date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+
+class YearSpot(Spot):
+    year: int = Field(ge=1950, le=2099)
+
+
+class Birth(Spot):
+    date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    time: str = Field(pattern=r"^\d{2}:\d{2}$")
+
+
+class Pair(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    groom: Birth
+    bride: Birth
+
+
+async def parse(request, model):
+    limit(request, "tools", 90)
+    try:
+        return model.model_validate_json(await request.body())
+    except ValidationError:
+        raise HTTPException(422, "Check the date, time and place, then try again.")
+
+
+def zone_of(name):
+    offset = re.fullmatch(r"UTC(?:([+-])(\d{1,2})(?::(\d{2}))?)?", name)
+    if offset:
+        return timezone(timedelta(hours=offset_hours(None, name)))
+    try:
+        return ZoneInfo(name)
+    except Exception:
+        raise HTTPException(422, "Unknown timezone. Pick your town from the list.")
+
+
+def born(b):
+    try:
+        local = datetime.fromisoformat(f"{b.date}T{b.time}")
+    except ValueError:
+        raise HTTPException(422, "Check the birth date and time.")
+    moment = local.replace(tzinfo=timezone(timedelta(hours=offset_hours(local, b.timezone))))
+    if not 1800 <= local.year or moment > datetime.now(timezone.utc):
+        raise HTTPException(422, "Birth date must be between 1800 and today.")
+    return tools.to_jd(moment)
+
+
+@app.post("/api/match")
+async def match(request: Request):
+    p = await parse(request, Pair)
+    people = {}
+    for who, b in (("groom", p.groom), ("bride", p.bride)):
+        jd = born(b)
+        people[who] = tools.basics(jd, b.latitude, b.longitude) | {"manglik": tools.manglik(jd, b.latitude, b.longitude)}
+    return people | tools.match(people["groom"], people["bride"])
+
+
+@app.post("/api/about")
+async def about(request: Request):
+    b = await parse(request, Birth)
+    jd, now, zone = born(b), tools.to_jd(datetime.now(timezone.utc)), zone_of(b.timezone)
+    basics = tools.basics(jd, b.latitude, b.longitude)
+    return basics | {"manglik": tools.manglik(jd, b.latitude, b.longitude), "kaal_sarp": tools.kaal_sarp(jd),
+                     "sade_sati": tools.sade_sati(jd, basics["moon_sign"], now, zone),
+                     "transits": tools.transits(now, jd, b.latitude, b.longitude)["planets"]}
+
+
+@app.post("/api/panchang")
+async def panchang(request: Request):
+    b = await parse(request, DaySpot)
+    try:
+        day = date.fromisoformat(b.date)
+        if not 1800 <= day.year <= 2199:
+            raise HTTPException(422, "Choose a year between 1800 and 2199.")
+        return tools.panchang(day, zone_of(b.timezone), b.latitude, b.longitude)
+    except tools.NoSunrise as exc:
+        raise HTTPException(422, str(exc))
+    except ValueError:
+        raise HTTPException(422, "Check the date.")
+
+
+@lru_cache(maxsize=300)
+def year_calendar(year, zone, lat, lon):
+    return tools.calendar(year, zone_of(zone), lat, lon)
+
+
+@app.post("/api/calendar")
+async def calendar(request: Request):
+    b = await parse(request, YearSpot)
+    try:
+        return year_calendar(b.year, b.timezone, round(b.latitude, 2), round(b.longitude, 2))
+    except tools.NoSunrise:
+        raise HTTPException(422, "The calendar needs a place where the sun rises and sets every day.")
+
+
 PUBLIC = {p: ROOT / "public" / p for p in ("kundli.js", "kundli-model.js", "kundli.css", "styles.css", "fonts.css", "AGPL-3.0.txt")}
 PUBLIC |= {"assets/" + n: ROOT / "public" / "assets" / n for n in ("kundli-emblem.webp", "kundli-wordmark.webp", *(f"font-{i}.ttf" for i in range(7)))}
-PUBLIC |= {n: HERE / "web" / n for n in ("app.js", "app.css", "source.html")}
+PUBLIC |= {n: HERE / "web" / n for n in ("app.js", "tools.js", "fields.js", "words.js", "app.css", "source.html")}
 
 
-@app.get("/")
-def home():
-    return RedirectResponse("/birth-details")
+PAGES = {
+    "": ("Free Kundli, Panchang and Guna Milan", "Free Vedic astrology tools in English and Hindi: kundli, marriage matching, panchang, Manglik and Sade Sati check, festival dates and numerology."),
+    "birth-details": ("Free Kundli with Dashas and all 16 charts", "Generate a full Vedic birth chart: D1 to D60, dashas to Sookshma, Balas and Ashtakavarga. Free, no login."),
+    "milan": ("Kundli Milan: 36 Guna matching with Manglik check", "Match two kundlis for marriage. All eight kootas scored out of 36, with a Manglik check for both. Free, no login."),
+    "panchang": ("Today's Panchang, Rahu Kaal and Choghadiya", "Tithi, nakshatra, yoga, karana, sunrise, Rahu Kaal and Choghadiya for your own town and date."),
+    "dosha": ("Manglik, Kaal Sarp and Sade Sati check", "See whether your chart has Manglik or Kaal Sarp, with every Sade Sati period and its dates."),
+    "rashi": ("Find your Rashi, Nakshatra, Lagna and name letters", "Your Moon sign, birth star, pada and ascendant, with the traditional baby name letters."),
+    "gochar": ("Gochar: today's planet transits on your chart", "Where each planet is today, counted from your Moon sign and ascendant."),
+    "festivals": ("Hindu festival and Ekadashi dates for your city", "Ekadashi, Purnima, Pradosh, Sankashti and major festival dates calculated for your town."),
+    "numerology": ("Numerology: Mulank, Bhagyank, name and mobile number", "Work out your Mulank, Bhagyank, name number and mobile number total."),
+    "kundli": ("My kundli", ""), "kundli-saved": ("Saved charts", ""), "kundli-overview": ("Kundli", ""),
+}
+SHELL = (HERE / "web" / "index.html").read_text(encoding="utf-8")
+
+
+def site(request):
+    host = request.headers.get("host", "")
+    return f"{'http' if host.startswith(('localhost', '127.')) else 'https'}://{host}"
+
+
+@app.get("/robots.txt")
+def robots(request: Request):
+    return PlainTextResponse(f"User-agent: *\nDisallow: /api/\nSitemap: {site(request)}/sitemap.xml\n")
+
+
+@app.get("/sitemap.xml")
+def sitemap(request: Request):
+    urls = "".join(f"<url><loc>{escape(site(request))}/{p}</loc></url>" for p, (_, text) in PAGES.items() if text)
+    return Response(f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>', media_type="application/xml")
 
 
 @app.get("/{path:path}")
 def files(path: str):
     if path in PUBLIC:
         return FileResponse(PUBLIC[path])
-    if path in ("birth-details", "kundli", "kundli-saved", "kundli-overview"):
-        return FileResponse(HERE / "web" / "index.html")
+    if path in PAGES:
+        title, text = (escape(x) for x in PAGES[path])
+        extra = f'<meta name="description" content="{text}"><meta property="og:title" content="{title}"><meta property="og:description" content="{text}">' if text else '<meta name="robots" content="noindex">'
+        return HTMLResponse(SHELL.replace("<!--head-->", f"<title>{title} · Flames of Shiva</title>{extra}").replace("<!--intro-->", f"<h1>{title}</h1><p>{text}</p>"))
     raise HTTPException(404, "Page not found.")

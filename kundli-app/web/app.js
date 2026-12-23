@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Runs the shared kundli module without accounts. Charts live in IndexedDB.
-/* global indexedDB, location, document, history, scrollTo, addEventListener */
+/* global indexedDB, location, document, history, scrollTo, addEventListener, Image, navigator, File */
 import { mountKundli } from "/kundli.js";
-import { escape as esc } from "/kundli-model.js";
+import { server, birthFields, bindPlaces } from "/fields.js";
+import { isTool, mountTool } from "/tools.js";
 
 const memory = new Map();
 let database;
@@ -37,17 +38,6 @@ async function store(name, method, value) {
     tx.onerror = tx.onabort = () => reject(new Error("This browser could not save the chart. Free some space and try again."));
   });
 }
-async function server(path, body) {
-  let r;
-  try {
-    r = await fetch("/api" + path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
-  } catch {
-    throw new Error("Couldn’t reach the server. Check your connection and try again.");
-  }
-  const data = await r.json().catch(() => null);
-  if (!r.ok || !data) throw new Error(data?.error || "The calculation didn’t finish. Please try again.");
-  return data;
-}
 const moment = ({ date, time, timezone, latitude, longitude }) => ({ date, time, timezone, latitude: Number(latitude), longitude: Number(longitude) });
 const newest = (rows) => rows.sort((a, b) => b.created.localeCompare(a.created));
 
@@ -80,78 +70,6 @@ async function api(path, method = "GET", body) {
   return row.fine[key];
 }
 
-const field = (name, label, type, value, extra) =>
-  `<label class="field">${label}<input name="${name}" type="${type}" value="${esc(value ?? "")}" ${extra}></label>`;
-function birthFields(_, d = {}) {
-  const today = new Date().toLocaleDateString("en-CA");
-  return (
-    field("name", "Full name", "text", d.name, 'required maxlength="120" autocomplete="name"') +
-    `<div class="field k-place"><label for="k-place">Birthplace</label><input id="k-place" name="place" value="${esc(d.place ?? "")}" required maxlength="300" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="k-place-list" aria-autocomplete="list" placeholder="Start typing a town, e.g. Panipat"><ul id="k-place-list" class="k-place-list" role="listbox" hidden></ul></div>` +
-    field("date", "Date of birth", "date", d.date, `required min="1600-01-01" max="${today}"`) +
-    field("time", "Time of birth", "time", d.time, "required") +
-    `<input type="checkbox" name="unknownTime" hidden>` +
-    `<details class="k-exact full"><summary>Coordinates and timezone</summary><div class="form-grid">` +
-    field("latitude", "Latitude (north is positive)", "number", d.latitude, 'required min="-90" max="90" step="any"') +
-    field("longitude", "Longitude (east is positive)", "number", d.longitude, 'required min="-180" max="180" step="any"') +
-    field("timezone", "Timezone at birth", "text", d.timezone, 'required maxlength="100"') +
-    `</div></details>`
-  );
-}
-function bindPlaces() {
-  const input = document.querySelector("#k-place");
-  if (!input || input.dataset.bound) return;
-  input.dataset.bound = "1";
-  const list = document.querySelector("#k-place-list"), f = input.form, box = f.querySelector(".k-exact");
-  let rows = [], at = -1, timer, turn = 0;
-  const close = () => { list.hidden = true; input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant"); at = -1; };
-  const paint = () => {
-    list.innerHTML = rows.length
-      ? rows.map((r, i) => `<li id="k-opt-${i}" role="option" data-i="${i}" aria-selected="${i === at}">${esc(r.name)}</li>`).join("")
-      : '<li role="option" aria-disabled="true" aria-selected="false">No match. Try a nearby town, or enter coordinates below.</li>';
-    list.hidden = false;
-    input.setAttribute("aria-expanded", "true");
-    if (at >= 0) input.setAttribute("aria-activedescendant", "k-opt-" + at);
-  };
-  const choose = (r) => {
-    turn++;
-    input.value = r.name;
-    for (const k of ["latitude", "longitude", "timezone"]) f.elements[k].value = r[k];
-    box.querySelector("summary").textContent = `${r.latitude.toFixed(4)}, ${r.longitude.toFixed(4)} · ${r.timezone} (edit)`;
-    close();
-  };
-  input.addEventListener("input", () => {
-    clearTimeout(timer);
-    const mine = ++turn;
-    // Coordinates must never survive a changed birthplace.
-    for (const k of ["latitude", "longitude", "timezone"]) f.elements[k].value = "";
-    box.querySelector("summary").textContent = "Coordinates and timezone";
-    if (input.value.trim().length < 2) return close();
-    timer = setTimeout(async () => {
-      try {
-        const found = await server("/places?q=" + encodeURIComponent(input.value));
-        if (mine !== turn) return;
-        rows = found; at = -1; paint();
-      } catch (err) { if (mine === turn) toast(err.message); }
-    }, 180);
-  });
-  input.addEventListener("keydown", (ev) => {
-    if (list.hidden) return;
-    if (ev.key === "Escape") close();
-    else if (["ArrowDown", "ArrowUp"].includes(ev.key) && rows.length) {
-      ev.preventDefault();
-      at = (at + (ev.key === "ArrowDown" ? 1 : at < 0 ? 0 : -1) + rows.length) % rows.length;
-      paint();
-    } else if (ev.key === "Enter" && rows.length) { ev.preventDefault(); choose(rows[Math.max(at, 0)]); }
-  });
-  list.addEventListener("mousedown", (ev) => {
-    ev.preventDefault();
-    const li = ev.target.closest("[data-i]");
-    if (li) choose(rows[li.dataset.i]);
-  });
-  input.addEventListener("blur", close);
-  // A hidden invalid field cannot show its message, so reveal it first.
-  box.addEventListener("invalid", () => (box.open = true), true);
-}
 const normalBirth = (d) => ({ name: d.name.trim(), date: d.date, time: d.time, timezone: d.timezone.trim(), place: d.place.trim(), latitude: d.latitude, longitude: d.longitude, unknownTime: false });
 
 let hide;
@@ -161,8 +79,45 @@ function toast(text) {
   clearTimeout(hide);
   hide = setTimeout(() => (n.textContent = ""), 5000);
 }
-const render = () =>
-  mountKundli({ api, user: { name: "You" }, status: { kundli: true }, go, birthFields, bindPlaces, normalBirth, toast, standalone: true });
+// One square picture of the open chart, for WhatsApp and similar apps.
+async function shareChart({ svg, title, name, lines }) {
+  const css = '.k-chart-lines{fill:#fffefa;stroke:#b59c6c;stroke-width:1.4}text{font-family:sans-serif;fill:#383b32;font-size:17px;font-weight:500}.k-sign{font-size:14px;fill:#8a6e3c}.k-asc{fill:#92713a}.k-packed{font-size:14px}.k-center{font-size:30px;fill:#9c8049}';
+  const source = svg.replace("<svg ", '<svg width="800" height="800" ').replace(/<title>/, `<style>${css}</style><title>`);
+  const load = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error("The picture could not be made in this browser.")); i.src = src; });
+  const [chart, mark] = await Promise.all([load("data:image/svg+xml;charset=utf-8," + encodeURIComponent(source)), load("/assets/kundli-wordmark.webp")]);
+  const c = document.createElement("canvas"), g = c.getContext("2d");
+  c.width = 1080; c.height = 1350;
+  g.fillStyle = "#fbf8f1"; g.fillRect(0, 0, 1080, 1350);
+  const mw = 300, mh = (mw * mark.height) / mark.width;
+  g.drawImage(mark, 390, 40, mw, mh);
+  g.textAlign = "center"; g.fillStyle = "#292c2b";
+  let size = 52;
+  do g.font = `600 ${size}px "DM Sans", sans-serif`; while (g.measureText(name).width > 960 && (size -= 2) > 20);
+  g.fillText(name, 540, 215);
+  g.fillStyle = "#80622f"; g.font = '500 28px "DM Sans", sans-serif'; g.fillText(title, 540, 262);
+  g.drawImage(chart, 130, 290, 820, 820);
+  g.fillStyle = "#4c5542"; g.font = '500 30px "DM Sans", sans-serif'; g.fillText(lines.join("  ·  "), 540, 1190, 980);
+  g.fillStyle = "#80622f"; g.font = '26px "DM Sans", sans-serif'; g.fillText(location.host, 540, 1280);
+  const blob = await new Promise((ok) => c.toBlob(ok, "image/png"));
+  const file = new File([blob], "kundli.png", { type: "image/png" });
+  if (navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return; } catch (err) { if (err.name === "AbortError") return; }
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = "kundli.png"; a.target = "_blank"; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+let view = 0;
+async function render() {
+  const mine = ++view, path = location.pathname;
+  if (isTool(path)) {
+    const profiles = newest(await store("profiles", "getAll"));
+    if (mine === view) mountTool(path, { profiles, toast, rerender: render });
+    return;
+  }
+  document.documentElement.lang = "en";
+  return mountKundli({ api, user: { name: "You" }, status: { kundli: true }, go, birthFields, bindPlaces: () => bindPlaces(toast), normalBirth, toast, shareChart, standalone: true });
+}
 function go(path) {
   history.pushState(null, "", path);
   scrollTo(0, 0);
@@ -174,7 +129,7 @@ document.addEventListener("click", (ev) => {
   const u = new URL(a.href);
   if (u.origin !== location.origin || /\.\w+$/.test(u.pathname)) return;
   ev.preventDefault();
-  go(u.pathname === "/" ? "/birth-details" : u.pathname + u.search);
+  go(u.pathname + u.search);
 });
 addEventListener("popstate", render);
 render();
