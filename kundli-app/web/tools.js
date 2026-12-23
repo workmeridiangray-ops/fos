@@ -101,7 +101,7 @@ const VIEWS = {
             (zero("nadi") ? note(t("Nadi scored 0 (Nadi dosha). Many astrologers accept exceptions, for example when the couple share a Moon sign but not a nakshatra.", "नाड़ी में 0 अंक (नाड़ी दोष)। कई ज्योतिषी अपवाद मानते हैं, जैसे राशि समान पर नक्षत्र अलग हो।")) : "") +
             (zero("bhakoot") ? note(t("Bhakoot scored 0. It is often set aside when both Moon signs have the same or friendly lords.", "भकूट में 0 अंक। दोनों राशियों के स्वामी समान या मित्र हों तो इसे प्रायः नहीं माना जाता।")) : "") +
             (m[0] !== m[1] ? note(t("Only one of you is Manglik. Traditions differ on cancellations, so ask an astrologer to read both full charts.", "केवल एक व्यक्ति मांगलिक है। परिहार के नियम अलग-अलग हैं, इसलिए किसी ज्योतिषी से दोनों कुंडलियाँ दिखाएँ।")) : "") +
-            note(t("This score compares only the two Moons. It can’t tell you whether a marriage will be happy. Vashya and Yoni tables vary slightly between traditions, so other sites may differ by a point or two.", "यह अंक केवल दोनों चंद्रमा की तुलना है। इससे विवाह के सुख का निर्णय नहीं होता। वश्य और योनि की तालिकाएँ परंपरा अनुसार थोड़ी अलग होती हैं, इसलिए अन्य साइट पर एक-दो अंक का अंतर संभव है।")));
+            note(t("This score compares only the two Moons. It can’t tell you whether a marriage will be happy. Vashya, Yoni and Gana tables vary between traditions, so other sites may show a slightly different total.", "यह अंक केवल दोनों चंद्रमा की तुलना है। इससे विवाह के सुख का निर्णय नहीं होता। वश्य, योनि और गण की तालिकाएँ परंपरा अनुसार अलग होती हैं, इसलिए अन्य साइट पर कुल अंक थोड़ा अलग हो सकता है।")));
       });
     },
   },
