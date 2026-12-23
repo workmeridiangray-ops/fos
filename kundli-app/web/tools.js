@@ -5,6 +5,8 @@ import { server, field, today, placeFields, momentFields, bindPlaces } from "/fi
 import * as w from "/words.js";
 import { TAROT_VIEWS } from "/tarot.js";
 import { CONSULT_VIEWS } from "/consult.js";
+import { homePage } from "/home.js";
+import { shell, wireShell } from "/shell.js";
 import { DESK_VIEWS } from "/desk.js";
 const { t } = w;
 
@@ -13,18 +15,6 @@ let spot = DELHI, me = {}, pair = {};
 try { spot = JSON.parse(localStorage.getItem("fos-city")) || DELHI; } catch { /* storage blocked */ }
 const keepSpot = (s) => { spot = s; try { localStorage.setItem("fos-city", JSON.stringify(s)); } catch { /* storage blocked */ } };
 
-const LIST = () => [
-  ["/birth-details", t("Full Kundli", "पूरी कुंडली"), t("All 16 charts, dashas and strengths.", "सभी 16 चार्ट, दशा और बल।")],
-  ["/consult", t("Talk to an Astrologer", "ज्योतिषी से बात"), t("Chat live and pay by the minute.", "लाइव चैट करें, प्रति मिनट भुगतान।")],
-  ["/milan", t("Kundli Milan", "कुंडली मिलान"), t("36 gunas and Manglik check for marriage.", "विवाह के लिए 36 गुण और मांगलिक जाँच।")],
-  ["/panchang", t("Panchang", "पंचांग"), t("Tithi, Rahu Kaal and Choghadiya for your town.", "आपके शहर की तिथि, राहु काल और चौघड़िया।")],
-  ["/dosha", t("Dosha & Sade Sati", "दोष और साढ़े साती"), t("Manglik, Kaal Sarp and every Sade Sati date.", "मांगलिक, काल सर्प और साढ़े साती की तिथियाँ।")],
-  ["/rashi", t("Rashi & Name Letters", "राशि और नाम अक्षर"), t("Moon sign, birth star and baby name letters.", "चंद्र राशि, नक्षत्र और शिशु नाम के अक्षर।")],
-  ["/gochar", t("Today’s Transits", "आज का गोचर"), t("Where the planets are now on your chart.", "आपकी कुंडली पर ग्रहों की आज की स्थिति।")],
-  ["/festivals", t("Festivals & Vrat", "त्योहार और व्रत"), t("Ekadashi, Purnima and festival dates.", "एकादशी, पूर्णिमा और त्योहारों की तिथियाँ।")],
-  ["/tarot", t("Tarot", "टैरो"), t("Daily card, yes or no, love, career and more.", "आज का कार्ड, हाँ या नहीं, प्रेम, करियर और अन्य।")],
-  ["/numerology", t("Numerology", "अंक ज्योतिष"), t("Mulank, Bhagyank, name and mobile number.", "मूलांक, भाग्यांक, नाम और मोबाइल अंक।")],
-];
 export const isTool = (path) => path === "/" || Object.hasOwn(VIEWS, path);
 
 const day = (s, extra = {}) => new Intl.DateTimeFormat(t("en-IN", "hi-IN-u-nu-latn"), { day: "numeric", month: "short", year: "numeric", timeZone: "UTC", ...extra }).format(new Date(s.slice(0, 10) + "T12:00:00Z"));
@@ -86,10 +76,10 @@ function person(ctx, label, render) {
 
 const VIEWS = {
   "/milan": {
-    title: () => [t("Kundli Milan", "कुंडली मिलान"), t("Match two charts by the traditional 36 gunas.", "परंपरागत 36 गुणों से दो कुंडलियाँ मिलाएँ।")],
+    title: () => [t("Kundli Matching <span>for marriage</span>", "कुंडली मिलान <span>विवाह के लिए</span>"), t("Guna Milan out of 36, with a Manglik check for both.", "36 में से गुण मिलान, दोनों की मांगलिक जाँच के साथ।")],
     show(ctx) {
       const side = (p, title) => `<fieldset><legend>${title}</legend><div class="form-grid">${picker(ctx, p)}${momentFields(p, pair[p])}${placeFields(p, pair[p])}</div></fieldset>`;
-      ctx.root.innerHTML = card("", `<form class="k-form"><div class="t-two">${side("g_", t("Groom", "वर"))}${side("b_", t("Bride", "कन्या"))}</div>${submitButton(t("Match kundlis", "कुंडली मिलाएँ"))}</form>`) + '<div class="t-result" aria-live="polite"></div>';
+      ctx.root.innerHTML = card("", `<form class="k-form"><div class="t-two">${side("g_", t("Boy’s details", "लड़के का विवरण"))}${side("b_", t("Girl’s details", "लड़की का विवरण"))}</div>${submitButton(t("Match Horoscope", "कुंडली मिलाएँ"))}</form>`) + '<div class="t-result" aria-live="polite"></div>';
       wire(ctx, async (f) => {
         pair = { g_: take(f, "g_"), b_: take(f, "b_") };
         const r = await server("/match", { groom: send(pair.g_), bride: send(pair.b_) });
@@ -111,7 +101,7 @@ const VIEWS = {
     },
   },
   "/panchang": {
-    title: () => [t("Panchang", "पंचांग"), t("The day’s timings, calculated for your town.", "आपके शहर के अनुसार दिन के समय।")],
+    title: () => [t("Today’s <span>Panchang</span>", "आज का <span>पंचांग</span>"), t("The day’s timings, calculated for your town.", "आपके शहर के अनुसार दिन के समय।")],
     show(ctx) {
       ctx.root.innerHTML = card("", `<form class="k-form"><div class="form-grid">${field("date", t("Date", "तारीख"), "date", today(), 'required min="1800-01-01" max="2199-12-31"')}${placeFields("", spot, t("Town", "शहर"))}</div>${submitButton(t("Show panchang", "पंचांग देखें"))}</form>`) + '<div class="t-result" aria-live="polite"></div>';
       const { start } = wire(ctx, async (f) => {
@@ -132,7 +122,7 @@ const VIEWS = {
     },
   },
   "/dosha": {
-    title: () => [t("Dosha & Sade Sati", "दोष और साढ़े साती"), t("What your chart shows, without the alarm.", "आपकी कुंडली क्या कहती है, बिना डर के।")],
+    title: () => [t("Dosha <span>& Sade Sati</span>", "दोष <span>और साढ़े साती</span>"), t("What your chart shows, without the alarm.", "आपकी कुंडली क्या कहती है, बिना डर के।")],
     show(ctx) {
       person(ctx, t("Check my chart", "मेरी कुंडली जाँचें"), (r) => {
         const m = r.manglik, s = r.sade_sati, k = r.kaal_sarp, names = [t("Rising", "प्रथम चरण"), t("Peak", "मध्य चरण"), t("Setting", "अंतिम चरण")];
@@ -147,7 +137,7 @@ const VIEWS = {
     },
   },
   "/rashi": {
-    title: () => [t("Rashi & Name Letters", "राशि और नाम अक्षर"), t("Your Moon sign and birth star, with the letters names traditionally begin with.", "आपकी चंद्र राशि और नक्षत्र, साथ में नाम के परंपरागत अक्षर।")],
+    title: () => [t("Rashi <span>& Baby Names</span>", "राशि <span>और शिशु नाम</span>"), t("Your Moon sign and birth star, with the letters names traditionally begin with.", "आपकी चंद्र राशि और नक्षत्र, साथ में नाम के परंपरागत अक्षर।")],
     show(ctx) {
       person(ctx, t("Find my rashi", "मेरी राशि बताएँ"), (r) => `<div class="t-two">` + card(t("Birth signs", "जन्म राशियाँ"), facts([
         [t("Moon sign (Rashi)", "चंद्र राशि"), signName(r.moon_sign)], [t("Rashi lord", "राशि स्वामी"), w.planet(w.LORDS[r.moon_sign])], [t("Nakshatra", "नक्षत्र"), `${w.nakshatra(r.nakshatra)}, ${t("pada", "चरण")} ${r.pada}`],
@@ -156,7 +146,7 @@ const VIEWS = {
     },
   },
   "/gochar": {
-    title: () => [t("Today’s Transits", "आज का गोचर"), t("Where each planet is now, counted from your own chart.", "हर ग्रह अभी कहाँ है, आपकी कुंडली से गिनकर।")],
+    title: () => [t("Today’s <span>Transit</span>", "आज का <span>गोचर</span>"), t("Where each planet is now, counted from your own chart.", "हर ग्रह अभी कहाँ है, आपकी कुंडली से गिनकर।")],
     show(ctx) {
       person(ctx, t("Show my transits", "मेरा गोचर देखें"), (r) => card(day(today(), { month: "long" }), `<p>${t(`Moon sign ${w.sign(r.moon_sign)}, ascendant ${w.sign(r.lagna)}.`, `चंद्र राशि ${w.sign(r.moon_sign)}, लग्न ${w.sign(r.lagna)}।`)}</p>` +
         table([t("Planet", "ग्रह"), t("Sign now", "वर्तमान राशि"), t("Degree", "अंश"), t("From Moon", "चंद्र से"), t("From Lagna", "लग्न से")], r.transits.map((p) => row([w.planet(p.name) + (p.retro ? ` <span class="k-retro">${t("R", "व")}</span>` : ""), signName(p.sign), Math.floor(p.degree) + "°", house(p.from_moon), house(p.from_lagna)])), t("Transits", "गोचर")) +
@@ -164,7 +154,7 @@ const VIEWS = {
     },
   },
   "/festivals": {
-    title: () => [t("Festivals & Vrat", "त्योहार और व्रत"), t("Dates worked out from the Sun and Moon at your town.", "आपके शहर में सूर्य और चंद्र से निकाली गई तिथियाँ।")],
+    title: () => [t("Festivals <span>& Vrat</span>", "त्योहार <span>और व्रत</span>"), t("Dates worked out from the Sun and Moon at your town.", "आपके शहर में सूर्य और चंद्र से निकाली गई तिथियाँ।")],
     show(ctx) {
       const y = +today().slice(0, 4);
       ctx.root.innerHTML = card("", `<form class="k-form"><div class="form-grid"><label class="field">${t("Year", "वर्ष")}<select name="year">${[y, y + 1, y + 2].map((n) => `<option ${n === (today().slice(5) > "12-15" ? y + 1 : y) ? "selected" : ""}>${n}</option>`).join("")}</select></label><label class="field">${t("Show", "दिखाएँ")}<select name="kind"><option value="festival">${t("Major festivals", "मुख्य त्योहार")}</option><option value="all">${t("Everything", "सभी")}</option>${["ekadashi", "purnima", "amavasya", "pradosh", "sankashti", "shivaratri"].map((k) => `<option value="${k}">${t(...w.DAYS[k])}</option>`).join("")}</select></label>${placeFields("", spot, t("Town", "शहर"))}</div>${submitButton(t("Show dates", "तिथियाँ देखें"))}</form>`) + '<div class="t-result" aria-live="polite"></div>';
@@ -205,24 +195,19 @@ const VIEWS = {
 };
 
 Object.assign(VIEWS, TAROT_VIEWS, CONSULT_VIEWS, DESK_VIEWS);
-const UNDER_CONSULT = ["/astrologer", "/chat", "/my-chats", "/wallet", "/how-it-works", "/join"];
 
 export function mountTool(path, { profiles, toast, rerender }) {
   document.body.classList.add("kundli-mode");
   document.documentElement.lang = w.getLang();
   const main = document.querySelector("#main"), home = path === "/";
-  const [title, sub] = home ? [t("What would you like to know?", "आप क्या जानना चाहते हैं?"), t("Free Vedic tools, calculated for your own birth and town. The tools need no login.", "आपके जन्म और शहर के अनुसार निःशुल्क वैदिक गणना। टूल के लिए लॉगिन नहीं चाहिए।")] : VIEWS[path].title();
-  const link = ([href, label]) => `<a href="${href}" ${href === path || (href === "/tarot" && path.startsWith("/tarot")) || (href === "/consult" && UNDER_CONSULT.includes(path)) ? 'aria-current="page"' : ""}><span>${label}</span></a>`;
-  const items = LIST();
-  main.innerHTML = `<div class="k-shell t-shell"><aside class="k-sidebar"><a class="k-brand" href="/"><img src="/assets/kundli-wordmark.webp" alt="Flames of Shiva"></a><nav aria-label="${t("Tools", "टूल")}">${[["/", t("All tools", "सभी टूल")], ...items].map(link).join("")}</nav></aside><div class="k-main"><header class="k-top"><a href="/" class="k-mobile-brand"><img src="/assets/kundli-wordmark.webp" alt="Flames of Shiva"></a><div class="k-segment t-lang" role="group" aria-label="Language / भाषा"><button type="button" data-lang="en" aria-pressed="${w.getLang() === "en"}" lang="en">English</button><button type="button" data-lang="hi" aria-pressed="${w.getLang() === "hi"}" lang="hi">हिंदी</button></div></header><div class="k-content"><div class="k-heading"><div><h1>${title}</h1><p>${sub}</p></div></div><div id="t-root"></div></div><p class="k-footnote"><a href="/source.html" target="_blank" rel="noopener">${t("Source code and credits", "सोर्स कोड और श्रेय")}</a></p></div><nav class="k-bottom" aria-label="${t("Quick links", "मुख्य लिंक")}">${[["/", t("All tools", "सभी टूल")], ...items.filter(([h]) => ["/birth-details", "/consult", "/tarot"].includes(h))].map(link).join("")}</nav></div>`;
-  main.querySelectorAll("[data-lang]").forEach((b) => (b.onclick = () => { w.setLang(b.dataset.lang); rerender(); }));
+  const [title, sub] = home ? ["", ""] : VIEWS[path].title();
+  main.innerHTML = shell(path, home ? '<div id="t-root" class="h-root"></div>' : `<div class="k-content"><div class="k-heading"><div><h1>${title}</h1>${sub ? `<p>${sub}</p>` : ""}</div></div><div id="t-root"></div></div>`);
+  wireShell(main, path, rerender);
   const root = main.querySelector("#t-root");
-  if (home) root.innerHTML = `<div class="t-home">${items.map(([href, label, text], i) => `<a class="k-card ${i ? "" : "t-first"}" href="${href}"><h2>${label}</h2><p>${text}</p></a>`).join("")}</div>`;
-  else {
-    const shown = VIEWS[path].show({ root, profiles, toast, rerender });
-    if (shown?.catch) {
-      if (!root.innerHTML) root.innerHTML = `<div class="k-loading" role="status"><span></span>${t("Opening…", "खुल रहा है…")}</div>`;
-      shown.catch((err) => { if (root.isConnected) root.innerHTML = `<p class="k-error" role="alert">${esc(err.message)}</p>`; });
-    }
+  if (home) { homePage(root); return; }
+  const shown = VIEWS[path].show({ root, profiles, toast, rerender });
+  if (shown?.catch) {
+    if (!root.innerHTML) root.innerHTML = `<div class="k-loading" role="status"><span></span>${t("Opening…", "खुल रहा है…")}</div>`;
+    shown.catch((err) => { if (root.isConnected) root.innerHTML = `<p class="k-error" role="alert">${esc(err.message)}</p>`; });
   }
 }

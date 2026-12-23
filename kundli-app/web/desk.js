@@ -3,7 +3,7 @@
 import { escape as esc } from "/kundli-model.js";
 import { field } from "/fields.js";
 import { t } from "/words.js";
-import { api, card, every, me, REASONS, rupees, signIn, submitting, testNote, when } from "/consult.js";
+import { api, card, every, face, me, REASONS, rupees, signIn, submitting, testNote, when } from "/consult.js";
 
 const split = (s) => s.split(",").map((x) => x.trim()).filter(Boolean);
 const paise = (v) => Math.round(Number(v) * 100);
@@ -19,6 +19,26 @@ function applyForm(root, toast, old, redo) {
   }, toast);
 }
 
+// Shrinks a picked photo to a small square before it leaves the phone.
+function photoBox(box, person, toast) {
+  box.innerHTML = `<div class="c-photo">${face(person, "big")}<label class="k-button">${person.photo ? t("Change photo", "फ़ोटो बदलें") : t("Add your photo", "अपनी फ़ोटो जोड़ें")}<input type="file" accept="image/*" class="k-sr-only"></label></div>`;
+  box.querySelector("input").onchange = async (ev) => {
+    const file = ev.target.files[0];
+    if (!file) return;
+    try {
+      const img = await globalThis.createImageBitmap(file), c = document.createElement("canvas"), side = Math.min(img.width, img.height);
+      c.width = c.height = 320;
+      const g = c.getContext("2d");
+      g.fillStyle = "#fff"; g.fillRect(0, 0, 320, 320);
+      g.drawImage(img, (img.width - side) / 2, Math.max(0, (img.height - side) / 4), side, side, 0, 0, 320, 320);
+      let q = .85, data = "";
+      do { data = c.toDataURL("image/jpeg", q).split(",")[1]; q -= .12; } while (data.length > 56000 && q > .2);
+      const r = await api("/photo", { jpeg: data });
+      photoBox(box, { ...person, photo: r.photo }, toast);
+    } catch (err) { toast(err.name === "InvalidStateError" ? t("That file isn’t a photo we can read.", "यह फ़ोटो नहीं खुल पाई।") : err.message); }
+  };
+}
+
 let sound;
 function ring() {
   // A short tone, so a request is noticed when the tab is in the background.
@@ -32,7 +52,7 @@ function ring() {
 
 export const DESK_VIEWS = {
   "/join": {
-    title: () => [t("Join as an astrologer", "ज्योतिषी के रूप में जुड़ें"), t("Set your rate, choose your hours, get paid for each minute.", "अपनी दर रखें, समय चुनें, हर मिनट की कमाई पाएँ।")],
+    title: () => [t("Sign up <span>as Astrologer</span>", "ज्योतिषी <span>बनें</span>"), t("Set your rate, choose your hours, get paid for each minute.", "अपनी दर रखें, समय चुनें, हर मिनट की कमाई पाएँ।")],
     async show({ root, toast, rerender }) {
       const m = await me();
       if (m.user?.astrologer) { root.innerHTML = card("", `<div class="c-center"><p>${t("You’ve already applied.", "आप आवेदन कर चुके हैं।")}</p><a class="k-button k-primary" href="/desk">${t("Open your desk", "डेस्क खोलें")}</a></div>`); return; }
@@ -41,7 +61,7 @@ export const DESK_VIEWS = {
     },
   },
   "/desk": {
-    title: () => [t("Astrologer desk", "ज्योतिषी डेस्क"), ""],
+    title: () => [t("Astrologer <span>Desk</span>", "ज्योतिषी <span>डेस्क</span>"), ""],
     async show({ root, toast, rerender }) {
       const m = await me();
       if (!m.user) { root.innerHTML = signIn(t("Sign in to open your desk", "डेस्क के लिए साइन इन करें")); return; }
@@ -49,11 +69,13 @@ export const DESK_VIEWS = {
       let d = await api("/desk");
       const p = d.profile;
       if (p.status !== "approved") {
-        root.innerHTML = card({ applied: t("Application received", "आवेदन मिल गया"), rejected: t("Changes needed", "बदलाव आवश्यक"), suspended: t("Profile paused", "प्रोफ़ाइल रोकी गई") }[p.status], `<p>${p.status === "applied" ? t("We’re reviewing it. You can go online once it’s approved.", "हम इसे देख रहे हैं। स्वीकृति के बाद आप ऑनलाइन हो सकते हैं।") : esc(p.note)}</p>`) + (p.status === "rejected" ? card(t("Send it again", "फिर भेजें"), "<div data-apply></div>") : "");
+        root.innerHTML = card({ applied: t("Application received", "आवेदन मिल गया"), rejected: t("Changes needed", "बदलाव आवश्यक"), suspended: t("Profile paused", "प्रोफ़ाइल रोकी गई") }[p.status], `<p>${p.status === "applied" ? t("We’re reviewing it. You can go online once it’s approved.", "हम इसे देख रहे हैं। स्वीकृति के बाद आप ऑनलाइन हो सकते हैं।") : esc(p.note)}</p>`) + card(t("Profile photo", "प्रोफ़ाइल फ़ोटो"), "<div data-photo></div>") + (p.status === "rejected" ? card(t("Send it again", "फिर भेजें"), "<div data-apply></div>") : "");
+        photoBox(root.querySelector("[data-photo]"), p, toast);
         if (p.status === "rejected") applyForm(root, toast, p, rerender);
         return;
       }
-      root.innerHTML = testNote(m) + `<div class="t-two"><section class="k-card" data-now></section><section class="k-card" data-money></section></div><section class="k-card"><h2>${t("Requests", "अनुरोध")}</h2><div data-queue aria-live="polite"></div></section><section class="k-card"><h2>${t("Recent chats", "हाल की चैट")}</h2><div data-recent></div></section>`;
+      root.innerHTML = testNote(m) + `<div class="t-two"><section class="k-card" data-now></section><section class="k-card" data-money></section></div><section class="k-card"><h2>${t("Requests", "अनुरोध")}</h2><div data-queue aria-live="polite"></div></section><section class="k-card"><h2>${t("Recent chats", "हाल की चैट")}</h2><div data-recent></div></section><section class="k-card"><h2>${t("Profile photo", "प्रोफ़ाइल फ़ोटो")}</h2><div data-photo></div></section>`;
+      photoBox(root.querySelector("[data-photo]"), p, toast);
       const q = (s) => root.querySelector(s);
       let known = new Set(d.queue.map((c) => c.id)), drawn = "", title = document.title;
       const act = (work) => async (ev) => { ev.target.disabled = true; try { await work(); } catch (err) { toast(err.message); } if (root.isConnected) { drawn = ""; await load(); } };
@@ -97,7 +119,7 @@ export const DESK_VIEWS = {
       const group = (title, inner, empty) => card(title, inner || `<p>${empty}</p>`);
       root.innerHTML = card(d.mode === "live" ? "Real payments are on" : "Test mode", `<ul class="c-ready">${ready.map(([a, ok, how]) => `<li class="${ok ? "ok" : ""}"><b>${ok ? "Done" : "To do"}</b> ${a}${ok ? "" : ` <small>${how}</small>`}</li>`).join("")}</ul>`) +
         card(d.mode === "live" ? "Totals" : "Totals (test)", `<dl class="t-facts">${[["Customers paid", rupees(T.gross)], ["Astrologers earn", rupees(T.astrologers)], ["Platform keeps", rupees(T.platform)], ["Money held in wallets", rupees(T.held)], ["Paid minutes", T.minutes], ["Finished chats", T.chats], ["Accounts", T.customers]].map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join("")}</dl>`) +
-        group("Astrologers", d.astrologers.map((a) => `<form class="c-admin" data-a="${a.id}"><p><b>${esc(a.name)}</b> <span class="c-badge c-${a.status === "approved" ? a.presence : "offline"}">${a.status}${a.status === "approved" ? ", " + a.presence : ""}</span></p><p><small>${esc(a.email)} · ${a.skills.map(esc).join(", ")} · ${a.languages.map(esc).join(", ")} · ${a.years} years · owed ${rupees(a.owed)}</small></p><p>${esc(a.bio)}</p><div class="form-grid">${field("rate", "Rate, ₹ per minute", "number", a.rate / 100, 'required min="5" max="500"')}${field("share", "Astrologer’s share, %", "number", a.share, 'required min="1" max="100"')}${field("note", "Note to them (for reject or suspend)", "text", a.note, 'maxlength="500"')}</div><div class="k-actions"><button class="k-button k-primary" type="submit" value="approved">${a.status === "approved" ? "Save" : "Approve"}</button>${a.status === "approved" ? '<button class="k-button" type="submit" value="suspended">Suspend</button>' : a.status === "applied" ? '<button class="k-button" type="submit" value="rejected">Reject</button>' : ""}</div></form>`).join(""), "No applications yet. Share the /join page with astrologers you trust.") +
+        group("Astrologers", d.astrologers.map((a) => `<form class="c-admin" data-a="${a.id}"><p>${face(a, "tiny")} <b>${esc(a.name)}</b> <span class="c-badge c-${a.status === "approved" ? a.presence : "offline"}">${a.status}${a.status === "approved" ? ", " + a.presence : ""}</span></p><p><small>${esc(a.email)} · ${a.skills.map(esc).join(", ")} · ${a.languages.map(esc).join(", ")} · ${a.years} years · owed ${rupees(a.owed)}</small></p><p>${esc(a.bio)}</p><div class="form-grid">${field("rate", "Rate, ₹ per minute", "number", a.rate / 100, 'required min="5" max="500"')}${field("share", "Astrologer’s share, %", "number", a.share, 'required min="1" max="100"')}${field("note", "Note to them (for reject or suspend)", "text", a.note, 'maxlength="500"')}</div><div class="k-actions"><button class="k-button k-primary" type="submit" value="approved">${a.status === "approved" ? "Save" : "Approve"}</button>${a.status === "approved" ? '<button class="k-button" type="submit" value="suspended">Suspend</button>' : a.status === "applied" ? '<button class="k-button" type="submit" value="rejected">Reject</button>' : ""}</div></form>`).join(""), "No applications yet. Share the /join page with astrologers you trust.") +
         group("Refund requests", d.refunds.map((r) => `<div class="c-row"><span><b>${rupees(r.amount)}</b> ${esc(r.astrologer)}<small>${esc(r.reason)} · ${r.replies} replies from astrologer · ${when(r.created)}</small></span>${r.state === "open" ? `<span class="k-actions"><button type="button" class="k-button k-primary" data-r="${r.id}">Refund</button><button type="button" class="k-button" data-rn="${r.id}">Decline</button></span>` : `<span>${r.state}</span>`}</div>`).join(""), "None.") +
         group("Payouts", d.payouts.map((p) => `<div class="c-row"><span><b>${rupees(p.amount)}</b> ${esc(p.name || "Former astrologer")}${p.mode === "test" ? " (test)" : ""}<small>${esc(p.send_to)} · ${when(p.created)}</small></span>${p.state === "open" ? `<form class="k-actions" data-p="${p.id}"><input name="reference" aria-label="Payment reference" placeholder="UPI reference" required minlength="3"><button class="k-button k-primary" type="submit">Mark paid</button><button type="button" class="k-button" data-pn="${p.id}">Return</button></form>` : `<span>${p.state} ${esc(p.reference)}</span>`}</div>`).join(""), "None. Pay the UPI ID yourself, then enter the reference here.") +
         card("Settings", `<form class="k-form" data-s><div class="form-grid">${field("min_minutes", "Minimum balance, in minutes", "number", s.min_minutes, 'required min="1" max="30"')}${field("free_minutes", "Free minutes on a first chat", "number", s.free_minutes, 'required min="0" max="10"')}${field("share", "Default astrologer’s share, %", "number", s.share, 'required min="1" max="100"')}${field("min_payout", "Smallest payout, ₹", "number", s.min_payout / 100, 'required min="0" max="10000"')}</div><button class="k-button k-primary" type="submit">Save settings</button></form>`) +

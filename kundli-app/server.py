@@ -84,14 +84,14 @@ def limit(request, bucket, count):
 
 @app.middleware("http")
 async def guard(request, call_next):
-    most = 65536 if request.url.path == "/api/m/wallet/webhook" else 8192
+    most = 65536 if request.url.path in ("/api/m/wallet/webhook", "/api/m/photo") else 8192
     if request.method == "POST" and int(request.headers.get("content-length") or most + 1) > most:
         return JSONResponse({"error": "Request too large."}, 413)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self' https://checkout.razorpay.com; frame-src https://api.razorpay.com https://checkout.razorpay.com; connect-src 'self' https://*.razorpay.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.razorpay.com; object-src 'none'; base-uri 'none'; form-action 'self'"
-    response.headers["Cache-Control"] = "no-store" if request.url.path.startswith("/api/") else "public, max-age=300"
+    response.headers["Cache-Control"] = response.headers.get("cache-control", "no-store") if request.url.path.startswith("/api/") else "public, max-age=300"
     return response
 
 
@@ -294,7 +294,7 @@ async def calendar(request: Request):
 
 PUBLIC = {p: ROOT / "public" / p for p in ("kundli.js", "kundli-model.js", "kundli.css", "styles.css", "fonts.css", "AGPL-3.0.txt")}
 PUBLIC |= {"assets/" + n: ROOT / "public" / "assets" / n for n in ("kundli-emblem.webp", "kundli-wordmark.webp", *(f"font-{i}.ttf" for i in range(7)))}
-PUBLIC |= {n: HERE / "web" / n for n in ("app.js", "tools.js", "fields.js", "words.js", "tarot.js", "tarot-deck.js", "consult.js", "desk.js", "app.css", "source.html")}
+PUBLIC |= {n: HERE / "web" / n for n in ("app.js", "tools.js", "fields.js", "words.js", "tarot.js", "tarot-deck.js", "consult.js", "desk.js", "shell.js", "home.js", "app.css", "skin.css", "source.html")}
 
 
 PAGES = {

@@ -259,3 +259,15 @@ def test_delete_account_removes_personal_data(world):
     assert world.user.post("/api/m/delete-account", json={"password": "long enough"}).status_code == 200
     v = world.guru.get(f"/api/m/chats/{cid}").json()
     assert v["birth"] == {} and v["messages"] == [] and world.user.get("/api/m/me").json()["user"] is None
+
+
+def test_photo_is_checked_and_served(world):
+    import base64
+    good = base64.b64encode(b"\xff\xd8\xff" + b"0" * 100 + b"\xff\xd9").decode()
+    assert world.user.post("/api/m/photo", json={"jpeg": good}).status_code == 404
+    assert world.guru.post("/api/m/photo", json={"jpeg": base64.b64encode(b"<svg onload=1>").decode()}).status_code == 422
+    url = world.guru.post("/api/m/photo", json={"jpeg": good}).json()["photo"]
+    r = world.user.get(url)
+    assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
+    approve(world)
+    assert world.user.get("/api/m/astrologers").json()[0]["photo"] == url and world.user.get("/api/m/me").json()["online"] == 1

@@ -196,12 +196,26 @@ def presence(row):
     return "busy" if busy(row["id"]) else "online"
 
 
+def photo_of(astrologer):
+    row = db.one("SELECT version FROM photos WHERE id=?", astrologer)
+    return f"/api/m/photo/{astrologer}?v={row['version']}" if row else None
+
+
+def wait_for(row, waiting):
+    """Rough minutes until free: people ahead times this astrologer's usual chat."""
+    ahead = waiting + bool(busy(row["id"]))
+    if not ahead:
+        return 0
+    usual = db.one("SELECT AVG(ended-started) AS n FROM chats WHERE astrologer=? AND state='ended' AND replies>0", row["id"])["n"]
+    return max(1, round(ahead * (float(usual) / 60 if usual else 10)))
+
+
 def card(row, full=False):
     marks = db.one("SELECT COUNT(rating) AS reviews, AVG(rating) AS rating, COUNT(*) AS chats FROM chats WHERE astrologer=? AND state='ended' AND mode=?", row["id"], mode())
     waiting = db.one("SELECT COUNT(*) AS n FROM chats WHERE astrologer=? AND state='waiting'", row["id"])["n"]
     out = {k: row[k] for k in ("id", "name", "years", "rate", "bio")} | {
         "skills": json.loads(row["skills"]), "languages": json.loads(row["languages"]), "status": presence(row), "waiting": waiting,
-        "reviews": marks["reviews"], "rating": round(float(marks["rating"]), 1) if marks["rating"] else None, "chats": marks["chats"]}
+        "photo": photo_of(row["id"]), "wait": wait_for(row, waiting), "reviews": marks["reviews"], "rating": round(float(marks["rating"]), 1) if marks["rating"] else None, "chats": marks["chats"]}
     if full:
         out["latest"] = db.all("SELECT c.rating,c.review,c.ended,u.name FROM chats c JOIN users u ON u.id=c.customer WHERE c.astrologer=? AND c.rating IS NOT NULL AND c.mode=? ORDER BY c.ended DESC LIMIT 20", row["id"], mode())
         for r in out["latest"]:
@@ -214,7 +228,7 @@ def chat_view(chat, user):
     a = db.one("SELECT name FROM astrologers WHERE id=?", chat["astrologer"])
     c = db.one("SELECT name FROM users WHERE id=?", chat["customer"])
     out = {k: chat[k] for k in ("id", "state", "topic", "rate", "free_minutes", "paid_minutes", "created", "started", "ended", "reason", "rating", "review", "mode", "refunded")}
-    out |= {"me": mine, "astrologer": {"id": chat["astrologer"], "name": a["name"] if a else "Astrologer"}, "customer": {"name": c["name"].split()[0] if c else "Customer"},
+    out |= {"me": mine, "astrologer": {"id": chat["astrologer"], "name": a["name"] if a else "Astrologer", "photo": photo_of(chat["astrologer"])}, "customer": {"name": c["name"].split()[0] if c else "Customer"},
             "birth": json.loads(chat["birth"]), "now": now(), "seconds_left": seconds_left(chat), "charged": chat["paid_minutes"] * chat["rate"]}
     if mine == "astrologer":
         out["earned"] = chat["paid_minutes"] * chat["rate"] * chat["share"] // 100
@@ -226,6 +240,7 @@ def chat_view(chat, user):
         out["ahead"] = db.one("SELECT COUNT(*) AS n FROM chats WHERE astrologer=? AND state='waiting' AND created<?", chat["astrologer"], chat["created"])["n"]
         row = db.one("SELECT * FROM astrologers WHERE id=?", chat["astrologer"])
         out["astrologer"]["status"] = presence(row) if row else "offline"
+        out["wait"] = wait_for(row, out["ahead"]) if row else 0
     return out
 
 
@@ -276,7 +291,8 @@ def slow(request, bucket, count):
 @route("GET", "/me", open_to_all=True)
 def me(user, data, request, response):
     s = settings()
-    out = {"mode": mode(), "lasting": db.lasting, "min_minutes": s["min_minutes"], "free_minutes": s["free_minutes"], "user": None}
+    online = sum(presence(r) == "online" for r in db.all("SELECT * FROM astrologers WHERE status='approved' AND online=1"))
+    out = {"online": online, "mode": mode(), "lasting": db.lasting, "min_minutes": s["min_minutes"], "free_minutes": s["free_minutes"], "user": None}
     if user:
         a = db.one("SELECT status FROM astrologers WHERE id=?", user["id"])
         current = db.one("SELECT id FROM chats WHERE customer=? AND state IN ('waiting','accepted','active')", user["id"])
@@ -332,6 +348,7 @@ def delete_account(user, data, request, response):
     db.run("UPDATE messages SET body='' WHERE sender=?", user["id"])
     db.run("UPDATE chats SET birth='{}',review='',topic='' WHERE customer=?", user["id"])
     db.run("DELETE FROM astrologers WHERE id=?", user["id"])
+    db.run("DELETE FROM photos WHERE id=?", user["id"])
     db.run("DELETE FROM logins WHERE user_id=?", user["id"])
     db.run("UPDATE users SET email=?,name='Deleted user',password=?,role='customer',blocked=1 WHERE id=?", "deleted:" + user["id"], BLANK, user["id"])
     response.delete_cookie("fos_login", path="/")
@@ -574,6 +591,30 @@ def apply(user, data, request, response):
     return {"ok": True}
 
 
+@route("POST", "/photo")
+def save_photo(user, data, request, response):
+    slow(request, "photo", 10)
+    desk_owner(user)
+    raw = data.get("jpeg")
+    try:
+        picture = base64.b64decode(raw, validate=True) if isinstance(raw, str) else b""
+    except ValueError:
+        picture = b""
+    if not (picture.startswith(b"\xff\xd8\xff") and picture.endswith(b"\xff\xd9") and len(picture) <= 45000):
+        fail(422, "Use a JPG or PNG photo.")
+    db.run("INSERT INTO photos VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,version=excluded.version", user["id"], raw, int(now()))
+    return {"photo": photo_of(user["id"])}
+
+
+@router.get("/photo/{id}")
+async def show_photo(id: str):
+    def job():
+        with db.tx():
+            return db.one("SELECT data FROM photos WHERE id=?", id)
+    row = await run_in_threadpool(job) or fail(404, "No photo.")
+    return Response(base64.b64decode(row["data"]), media_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
+
+
 def desk_owner(user):
     a = db.one("SELECT * FROM astrologers WHERE id=?", user["id"]) or fail(404, "Apply to join as an astrologer first.")
     return a
@@ -585,7 +626,7 @@ def desk(user, data, request, response):
     db.run("UPDATE astrologers SET seen=? WHERE id=?", now(), user["id"])
     chats = [settle(c) for c in db.all("SELECT * FROM chats WHERE astrologer=? AND state IN ('waiting','accepted','active') ORDER BY created", user["id"])]
     done = db.all("SELECT * FROM chats WHERE astrologer=? AND state IN ('ended','missed') ORDER BY created DESC LIMIT 30", user["id"])
-    return {"profile": {k: a[k] for k in ("name", "status", "note", "rate", "share", "bio", "years")} | {"online": bool(a["online"]), "skills": json.loads(a["skills"]), "languages": json.loads(a["languages"])},
+    return {"profile": {k: a[k] for k in ("name", "status", "note", "rate", "share", "bio", "years")} | {"photo": photo_of(user["id"]), "online": bool(a["online"]), "skills": json.loads(a["skills"]), "languages": json.loads(a["languages"])},
             "mode": mode(), "queue": [chat_view(c, user) for c in chats if c["state"] in OPEN], "recent": [chat_view(c, user) for c in done],
             "earnings": balance(user["id"], "earnings"), "min_payout": settings()["min_payout"],
             "payouts": db.all("SELECT amount,state,reference,created FROM payouts WHERE astrologer=? AND mode=? ORDER BY created DESC LIMIT 30", user["id"], mode())}
@@ -649,7 +690,7 @@ def overview(user, data, request, response):
     return {"mode": m, "lasting": db.lasting, "keys": bool(RAZOR_ID and RAZOR_SECRET), "webhook": bool(HOOK_SECRET), "settings": settings(),
             "totals": {"gross": int(took["gross"]), "minutes": int(took["minutes"]), "chats": took["chats"], "astrologers": int(paid), "platform": int(took["gross"]) - int(paid),
                        "held": int(db.one("SELECT COALESCE(SUM(balance),0) AS n FROM wallets WHERE account='wallet' AND mode=?", m)["n"]), "customers": db.one("SELECT COUNT(*) AS n FROM users WHERE blocked=0")["n"]},
-            "astrologers": [{k: a[k] for k in ("id", "name", "years", "bio", "rate", "share", "status", "note", "created", "email")} | {"skills": json.loads(a["skills"]), "languages": json.loads(a["languages"]), "presence": presence(a), "owed": balance(a["id"], "earnings")}
+            "astrologers": [{k: a[k] for k in ("id", "name", "years", "bio", "rate", "share", "status", "note", "created", "email")} | {"skills": json.loads(a["skills"]), "languages": json.loads(a["languages"]), "photo": photo_of(a["id"]), "presence": presence(a), "owed": balance(a["id"], "earnings")}
                             for a in db.all("SELECT a.*,u.email FROM astrologers a JOIN users u ON u.id=a.id ORDER BY a.created DESC")],
             "refunds": db.all(f"SELECT r.id,r.reason,r.state,r.created,c.paid_minutes*c.rate AS amount,c.reason AS ended,c.replies,({name}c.astrologer) AS astrologer FROM refunds r JOIN chats c ON c.id=r.chat ORDER BY r.created DESC LIMIT 50"),
             "payouts": db.all(f"SELECT p.*,({name}p.astrologer) AS name FROM payouts p ORDER BY p.created DESC LIMIT 50"),

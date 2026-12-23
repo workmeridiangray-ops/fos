@@ -4,6 +4,7 @@
 import { mountKundli } from "/kundli.js";
 import { server, birthFields, bindPlaces } from "/fields.js";
 import { isTool, mountTool } from "/tools.js";
+import { shell, wireShell } from "/shell.js";
 
 const memory = new Map();
 let database;
@@ -116,7 +117,9 @@ async function render() {
     return;
   }
   document.documentElement.lang = "en";
-  return mountKundli({ api, user: { name: "You" }, status: { kundli: true }, go, birthFields, bindPlaces: () => bindPlaces(toast), normalBirth, toast, shareChart, standalone: true });
+  const mounted = mountKundli({ shell: () => shell(path, `<div class="k-content" id="k-content" aria-live="polite"><div class="k-loading" role="status"><span></span>Opening your kundli…</div></div>`), api, user: { name: "You" }, status: { kundli: true }, go, birthFields, bindPlaces: () => bindPlaces(toast), normalBirth, toast, shareChart, standalone: true });
+  wireShell(document.querySelector("#main"), path, render);
+  return mounted;
 }
 function go(path) {
   history.pushState(null, "", path);

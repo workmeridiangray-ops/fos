@@ -111,7 +111,7 @@ export async function mountKundli(context) {
     link("/kundli-saved", "Saved charts", "saved", mode === "saved") +
     link("/birth-profiles", "Birth profiles", "profiles") +
     link("/reader-search", "Consult a reader", "star");
-  main.innerHTML = `<div class="k-shell"><aside class="k-sidebar"><a class="k-brand" href="/"><img src="/assets/kundli-wordmark.webp" alt="Flames of Shiva"></a><nav aria-label="Kundli workspace">${nav()}</nav><div class="k-sidebar-bottom">${standalone ? "<small>Charts are kept in this browser. Clearing its data removes them.</small>" : `${link("/help", "Help & support", "help")}<a href="/account"><span class="k-avatar">${e(user.name[0])}</span><span>${e(user.name)}<small>Your account</small></span></a>`}</div></aside><div class="k-main"><header class="k-top"><a href="/kundli" class="k-mobile-brand"><img src="/assets/kundli-wordmark.webp" alt="Flames of Shiva"></a><span class="k-breadcrumb">Your space <span>/</span> Kundli</span>${standalone ? `<a href="/birth-details" class="k-top-profile">${icon("plus")} New kundli</a>` : `<a href="/birth-profiles" class="k-top-profile">${icon("profiles")} Birth profiles</a><a href="/account" class="k-avatar" aria-label="Your account">${e(user.name[0])}</a>`}</header><div id="k-content" class="k-content" aria-live="polite"><div class="k-loading" role="status"><span></span>Opening your chart workspace…</div></div><p class="k-footnote"><a href="/source.html" target="_blank" rel="noopener">Source code · AGPLv3</a></p></div><nav class="k-bottom" aria-label="Mobile workspace">${standalone ? nav() : `${link("/customer-dashboard", "Home", "home")}${link("/kundli", "Kundli", "chart", mode === "overview")}${link("/kundli-saved", "Saved", "saved", mode === "saved")}${link("/reader-search", "Consult", "profiles")}`}</nav></div>`;
+  main.innerHTML = context.shell ? context.shell() : `<div class="k-shell"><aside class="k-sidebar"><a class="k-brand" href="/"><img src="/assets/kundli-wordmark.webp" alt="Flames of Shiva"></a><nav aria-label="Kundli workspace">${nav()}</nav><div class="k-sidebar-bottom">${standalone ? "<small>Charts are kept in this browser. Clearing its data removes them.</small>" : `${link("/help", "Help & support", "help")}<a href="/account"><span class="k-avatar">${e(user.name[0])}</span><span>${e(user.name)}<small>Your account</small></span></a>`}</div></aside><div class="k-main"><header class="k-top"><a href="/kundli" class="k-mobile-brand"><img src="/assets/kundli-wordmark.webp" alt="Flames of Shiva"></a><span class="k-breadcrumb">Your space <span>/</span> Kundli</span>${standalone ? `<a href="/birth-details" class="k-top-profile">${icon("plus")} New kundli</a>` : `<a href="/birth-profiles" class="k-top-profile">${icon("profiles")} Birth profiles</a><a href="/account" class="k-avatar" aria-label="Your account">${e(user.name[0])}</a>`}</header><div id="k-content" class="k-content" aria-live="polite"><div class="k-loading" role="status"><span></span>Opening your chart workspace…</div></div><p class="k-footnote"><a href="/source.html" target="_blank" rel="noopener">Source code · AGPLv3</a></p></div><nav class="k-bottom" aria-label="Mobile workspace">${standalone ? nav() : `${link("/customer-dashboard", "Home", "home")}${link("/kundli", "Kundli", "chart", mode === "overview")}${link("/kundli-saved", "Saved", "saved", mode === "saved")}${link("/reader-search", "Consult", "profiles")}`}</nav></div>`;
   const content = main.querySelector("#k-content");
   const current = () => content.isConnected;
   const heading = (title, sub, actions = "") =>
@@ -139,10 +139,10 @@ export async function mountKundli(context) {
       profile = profiles.find((p) => p.id === selected);
     content.innerHTML =
       heading(
-        "The moment it all began",
-        "Use the local birth time recorded at your birthplace.",
+        standalone ? "Free Kundli <span>by date of birth</span>" : "The moment it all began",
+        standalone ? "Your full janam kundli with charts, dasha and planet strengths." : "Use the local birth time recorded at your birthplace.",
       ) +
-      `<div class="k-create-grid"><section class="k-card"><h2>Birth details</h2>${profiles.length ? `<label class="field">Use a saved profile<select id="k-profile"><option value="">Enter new details</option>${profiles.map((p) => `<option value="${e(p.id)}" ${p.id === selected ? "selected" : ""}>${e(p.data.name)}</option>`).join("")}</select></label>` : ""}<form id="k-birth" class="k-form"><div class="form-grid">${birthFields("", profile?.data)}</div><label class="checkbox"><input type="checkbox" name="saveProfile" ${profile ? "" : "checked"}> Save these details as a birth profile</label><div class="k-form-result" role="status"></div><div class="k-actions"><button class="k-button k-primary" type="submit">Generate my kundli ${icon("arrow")}</button><button class="k-button" type="button" id="k-save-only">Save profile only</button></div></form></section><aside class="k-create-notes"><h2>A little precision goes a long way.</h2><p>${standalone ? "Start typing your town and pick it from the list. Its coordinates and timezone fill in for you." : "Select your city to resolve its coordinates and timezone. Check both before calculating."}</p><p>The timezone is evaluated on your birth date, including historical daylight saving. For an ambiguous clock time, enter the confirmed UTC offset, such as UTC-04:00.</p><h3>Birth time unknown?</h3><p>${standalone ? "Check the birth certificate or hospital record first." : "Save your profile now and add the time later."} An accurate ascendant, houses and fine divisions need a known time.</p><h3>Your details stay private</h3><p>${standalone ? "Your name and saved charts stay in this browser. The birth moment and place are sent to our server only to calculate the chart, and are not stored." : "Charts are saved to your account."} Only create profiles you have permission to use.</p>${!status.kundli ? '<p class="k-alert">The calculation service is awaiting connection. You can save profiles in the meantime.</p>' : ""}</aside></div>`;
+      `<div class="k-create-grid"><section class="k-card"><h2>Birth details</h2>${profiles.length ? `<label class="field">Use a saved profile<select id="k-profile"><option value="">Enter new details</option>${profiles.map((p) => `<option value="${e(p.id)}" ${p.id === selected ? "selected" : ""}>${e(p.data.name)}</option>`).join("")}</select></label>` : ""}<form id="k-birth" class="k-form"><div class="form-grid">${birthFields("", profile?.data)}</div><label class="checkbox"><input type="checkbox" name="saveProfile" ${profile ? "" : "checked"}> Save these details as a birth profile</label><div class="k-form-result" role="status"></div><div class="k-actions"><button class="k-button k-primary" type="submit">${standalone ? "Generate Kundli" : "Generate my kundli"} ${icon("arrow")}</button><button class="k-button" type="button" id="k-save-only">Save profile only</button></div></form></section><aside class="k-create-notes"><h2>A little precision goes a long way.</h2><p>${standalone ? "Start typing your town and pick it from the list. Its coordinates and timezone fill in for you." : "Select your city to resolve its coordinates and timezone. Check both before calculating."}</p><p>The timezone is evaluated on your birth date, including historical daylight saving. For an ambiguous clock time, enter the confirmed UTC offset, such as UTC-04:00.</p><h3>Birth time unknown?</h3><p>${standalone ? "Check the birth certificate or hospital record first." : "Save your profile now and add the time later."} An accurate ascendant, houses and fine divisions need a known time.</p><h3>Your details stay private</h3><p>${standalone ? "Your name and saved charts stay in this browser. The birth moment and place are sent to our server only to calculate the chart, and are not stored." : "Charts are saved to your account."} Only create profiles you have permission to use.</p>${!status.kundli ? '<p class="k-alert">The calculation service is awaiting connection. You can save profiles in the meantime.</p>' : ""}</aside></div>`;
     bindPlaces();
     const form = content.querySelector("#k-birth"),
       selector = content.querySelector("#k-profile"),
@@ -390,14 +390,22 @@ export async function mountKundli(context) {
           "",
         )}</div></section>${standalone ? "" : `<div class="k-consult"><img src="/assets/kundli-emblem.webp" alt="" width="46" height="46"><div><h2>Bring your questions.</h2><p>Explore your chart with a reader.</p></div><a class="k-button" href="/reader-search">Consult ${icon("arrow")}</a></div>`}</aside></div><section class="k-card k-positions"><div class="k-card-heading"><h2>Planetary positions</h2><span>${division} · Sidereal Lahiri</span></div>${planetTable(data[division])}</section>`;
     }
+    const birthAt = Date.parse(data.calculation_settings.utc);
+    const bornIn = (p) =>
+      Math.abs(
+        periodInstant(p.startDate, data.calculation_settings.utc_offset_hours) -
+          birthAt,
+      ) < 60000;
+    const dashaDate = (v, level) =>
+      `${v.slice(8, 10)}-${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][+v.slice(5, 7) - 1]}-${v.slice(0, 4)}${level >= 2 ? `<small>${e(v.slice(11, 16))}</small>` : ""}`;
     function dashas() {
       const entries = periodEntries(data, path, fine),
         active = activePeriod(data, entries);
-      return `<section class="k-card"><div class="k-card-heading"><div><h2>${["Mahadasha", "Antardasha", "Pratyantardasha", "Sookshma"][path.length]} periods</h2><p>Vimshottari · dates use the fixed offset at birth (${e(row.input.timezone)}).</p></div></div><ol class="k-stepper" aria-label="Dasha levels">${DASHA_LEVELS.map((label, i) => {
+      return `<section class="k-card"><div class="k-card-heading"><div><h2>Vimshottari Dasha</h2><p>Tap Drill in to go from Mahadasha down to Sookshma. Dates use the fixed offset at birth (${e(row.input.timezone)}).</p></div></div><ol class="k-stepper" aria-label="Dasha levels">${DASHA_LEVELS.map((label, i) => {
         const state = i < path.length ? "done" : i === path.length ? "now" : "next";
         const inner = `<span class="k-step-dot">${i + 1}</span><span class="k-step-label">${label}</span><span class="k-step-lord">${e(path[i] || "")}</span>`;
         return `<li class="k-step k-step-${state}" ${state === "now" ? 'aria-current="step"' : ""}>${state === "done" ? `<button type="button" data-k="${i ? "dasha-level-" + (i - 1) : "dasha-root"}">${inner}</button>` : `<div>${inner}</div>`}</li>`;
-      }).join("")}</ol><p class="k-help">Select a period to explore its subperiods. “Current” is calculated from today’s date. The first available subperiod may begin partway through its parent at birth.</p><div class="k-periods">${entries.length ? entries.map(([key, p]) => `<button type="button" class="k-period ${active?.[0] === key ? "k-period-active" : ""}" data-k="period-${key}" ${path.length === 3 ? "disabled" : ""}><span class="k-period-name">${e(p.lord)} ${active?.[0] === key ? '<span class="k-status">Current</span>' : ""}</span><span>${date(p.startDate)}${path.length >= 2 ? " · " + e(p.startDate.slice(11, 19)) : ""}<small>to ${date(p.endDate)}${path.length >= 2 ? " · " + e(p.endDate.slice(11, 19)) : ""}</small></span><span class="k-period-duration">${number((periodInstant(p.endDate, data.calculation_settings.utc_offset_hours) - periodInstant(p.startDate, data.calculation_settings.utc_offset_hours)) / 86400000)} days${path.length < 3 ? `<b class="k-drill">Drill in ${icon("arrow")}</b>` : ""}</span><progress max="100" value="${periodProgress(data, p)}" aria-label="Elapsed ${e(p.lord)} period"></progress></button>`).join("") : "<p>No periods were returned for this branch.</p>"}</div>${path.length ? `<div class="k-levelup">${button("Level up", "dasha-back", "k-primary")}</div>` : ""}</section>`;
+      }).join("")}</ol><div class="k-table-wrap"><table class="k-dasha"><thead><tr><th scope="col">Planet</th><th scope="col">Start date</th><th scope="col">End date</th>${path.length < 3 ? '<th><span class="k-visually-hidden">Open</span></th>' : ""}</tr></thead><tbody>${entries.length ? entries.map(([key, p]) => `<tr class="${active?.[0] === key ? "k-period-active" : ""}"><th scope="row"><b>${key.split("-").map((n) => n.slice(0, 2).toUpperCase()).join("-")}</b> (${e(p.lord)}) ${active?.[0] === key ? '<span class="k-status">Active</span>' : ""}</th><td>${bornIn(p) ? "Birth" : dashaDate(p.startDate, path.length)}</td><td>${dashaDate(p.endDate, path.length)}</td>${path.length < 3 ? `<td><button type="button" class="k-drill" data-k="period-${key}" aria-label="Drill in to ${e(p.lord)}">Drill in →</button></td>` : ""}</tr>`).join("") : '<tr><td colspan="4">No periods were returned for this branch.</td></tr>'}</tbody></table></div>${path.length ? `<div class="k-levelup">${button("LEVEL UP", "dasha-back", "k-primary")}</div>` : ""}</section>`;
     }
     function strengths() {
       const options = leaves.filter((l) => l.path[0] === strength);
@@ -473,8 +481,8 @@ export async function mountKundli(context) {
       if (!current()) return;
       content.innerHTML =
         heading(
-          "Your cosmic overview",
-          "Your birth chart. A starting point for deeper understanding.",
+          standalone ? e(row.input.name.split(" ")[0]) + "’s <span>Kundli</span>" : "Your cosmic overview",
+          standalone ? "" : "Your birth chart. A starting point for deeper understanding.",
           (context.shareChart
             ? button("Share image", "share")
             : "") +
@@ -484,13 +492,13 @@ export async function mountKundli(context) {
             " New chart</a>",
         ) +
         `<div class="k-birth-strip"><div class="k-birth-avatar">${icon("profiles")}</div><div><strong>${titleText()}</strong><p>${date(row.input.date)} <span>·</span> ${e(row.input.time)} <span>·</span> ${e(row.input.place)}</p></div><span class="k-birth-zone">${e(row.input.timezone)}<small>Sidereal · Lahiri</small></span><span class="k-saved-label">${icon("saved")} ${standalone ? "Saved on this device" : "Saved privately"}</span>${row.profile_id && !standalone ? `<a href="/profile-edit?id=${e(row.profile_id)}">Edit profile</a>` : ""}</div><nav class="k-tabs" aria-label="Chart sections">${[
-          ["overview", "Overview"],
+          ["overview", "Kundli"],
           ["planets", "Planets"],
-          ["dashas", "Dashas"],
+          ["dashas", "Dasha"],
           ["strengths", "Strengths"],
           ["ashtakavarga", "Ashtakavarga"],
           ["groups", "Classifications"],
-          ["details", "Panchang & details"],
+          ["details", "Basic & Panchang"],
         ]
           .map(
             ([id, label]) =>
@@ -572,10 +580,8 @@ export async function mountKundli(context) {
           actions["period-" + key] = async (b) => {
             const next = key.split("-");
             if (next.length === 3) {
-              b.insertAdjacentHTML(
-                "beforeend",
-                '<span role="status">Loading fine periods…</span>',
-              );
+              const was = b.textContent;
+              b.textContent = "Loading…";
               try {
                 fine = await api(
                   "/kundli/runs/" +
@@ -584,7 +590,7 @@ export async function mountKundli(context) {
                     encodeURIComponent(key),
                 );
               } catch (err) {
-                b.lastElementChild.remove();
+                b.textContent = was;
                 throw err;
               }
             }

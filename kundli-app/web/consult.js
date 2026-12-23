@@ -2,6 +2,7 @@
 /* global document, location, setTimeout, confirm */
 import { escape as esc, chartSVG } from "/kundli-model.js";
 import { server, field, placeFields, momentFields, bindPlaces } from "/fields.js";
+import { icon, verified } from "/shell.js";
 import * as w from "/words.js";
 const { t } = w;
 
@@ -33,6 +34,13 @@ export function every(root, ms, work) {
 }
 const stars = (r) => (r.rating ? `<span class="c-stars" aria-label="${r.rating} / 5">★ ${r.rating}</span> <small>(${r.reviews})</small>` : `<small>${t("New", "नए")}</small>`);
 const STATUS = { online: ["Online", "ऑनलाइन"], busy: ["In a chat", "चैट में"], offline: ["Offline", "ऑफ़लाइन"] };
+export const face = (a, big = "") => `<span class="c-face ${big} ${a.status ? "is-" + a.status : ""}">${a.photo ? `<img src="${esc(a.photo)}" alt="" loading="lazy">` : esc(a.name[0])}</span>`;
+const fiveStars = (a) => (a.rating ? `<span class="c-five" role="img" aria-label="${a.rating} / 5" style="--r:${(a.rating / 5) * 100}%">★★★★★</span>` : `<span class="c-new">${t("NEW", "नए")}</span>`);
+const orders = (a) => (a.chats ? `<small>${t(a.chats === 1 ? "1 order" : `${a.chats} orders`, `${a.chats} ऑर्डर`)}</small>` : "");
+const wait = (a) => (a.status === "offline" || !a.wait ? "" : `<small class="c-wait">${t(`Wait ~ ${a.wait}m`, `प्रतीक्षा ~ ${a.wait} मि`)}</small>`);
+export const personCard = (a) => `<article class="k-card c-person" data-open="/astrologer?id=${a.id}"><div class="c-left">${face(a)}${fiveStars(a)}${orders(a)}</div><div class="c-mid"><h2><a href="/astrologer?id=${a.id}">${esc(a.name)}</a> ${verified()}</h2><p>${a.skills.map(esc).join(", ")}</p><p>${a.languages.map(esc).join(", ")}</p><p>${t(`Exp: ${a.years} years`, `अनुभव: ${a.years} वर्ष`)}</p><p class="c-rate"><b>${rupees(a.rate)}</b>/${t("min", "मिनट")}</p></div><div class="c-side"><a class="c-chat ${a.status}" href="/astrologer?id=${a.id}#ask">${a.status === "offline" ? t("Offline", "ऑफ़लाइन") : t("Chat", "चैट")}</a>${wait(a)}</div></article>`;
+// The whole card opens the profile; links inside keep working on their own.
+export const wireCards = (box) => box.querySelectorAll("[data-open]").forEach((c) => (c.onclick = (ev) => { if (!ev.target.closest("a")) go(c.dataset.open); }));
 const badge = (s) => `<span class="c-badge c-${s}">${t(...STATUS[s])}</span>`;
 const queue = (a) => (a.waiting ? t(`${a.waiting} waiting`, `${a.waiting} प्रतीक्षा में`) : "");
 const rate = (a) => `<b>${rupees(a.rate)}</b>/${t("min", "मिनट")}`;
@@ -45,43 +53,51 @@ export const REASONS = {
 
 const VIEW = {
   "/consult": {
-    title: () => [t("Chat with an astrologer", "ज्योतिषी से चैट करें"), t("See the rate first. Pay only for the minutes you use.", "पहले दर देखें। केवल उपयोग किए मिनट का भुगतान करें।")],
+    title: () => [t("Chat with <span>Astrologer</span>", "ज्योतिषी से <span>चैट करें</span>"), ""],
     async show({ root }) {
       const m = await me();
-      root.innerHTML = `${testNote(m)}<div class="c-bar"><div class="k-actions">${m.user ? `<a class="k-button" href="/wallet">${t("Wallet", "वॉलेट")} ${rupees(m.balance)}</a><a class="k-button" href="/my-chats">${t("My chats", "मेरी चैट")}</a><a class="k-button" href="/account">${esc(m.user.name.split(" ")[0])}</a>` : `<a class="k-button" href="/account">${t("Sign in", "साइन इन")}</a>`}<a class="k-button" href="/how-it-works">${t("How billing works", "बिलिंग कैसे होती है")}</a></div></div>${m.open_chat ? card("", `<div class="c-center"><h2>${t("You have an open chat", "आपकी एक चैट खुली है")}</h2><a class="k-button k-primary" href="/chat?id=${m.open_chat}">${t("Return to chat", "चैट पर लौटें")}</a></div>`) : ""}<div class="c-filters"></div><div class="c-list" aria-live="polite"></div>`;
-      const list = root.querySelector(".c-list"), filters = root.querySelector(".c-filters");
-      let rows = [], skill = "", tongue = "", only = false;
+      root.innerHTML = `${testNote(m)}${m.open_chat ? `<a class="k-card c-open" href="/chat?id=${m.open_chat}"><span><b>${t("Your chat is open", "आपकी चैट खुली है")}</b><small>${t("Tap to go back to it", "लौटने के लिए दबाएँ")}</small></span>${icon("arrow")}</a>` : ""}${m.user ? `<div class="c-balance"><span>${t("Available balance", "उपलब्ध राशि")} <b>${rupees(m.balance)}</b></span><a class="k-button" href="/wallet">${t("Recharge", "रिचार्ज")}</a></div>` : ""}<div class="c-tools" hidden><label class="c-find">${icon("search", 18)}<input type="search" placeholder="${t("Search name", "नाम खोजें")}" aria-label="${t("Search astrologers by name", "ज्योतिषी का नाम खोजें")}"></label><button type="button" class="c-pill" data-filter aria-expanded="false">${icon("filter", 18)}${t("Filter", "फ़िल्टर")}</button><div class="c-pills" role="group" aria-label="${t("Skill", "विद्या")}"></div></div><div class="k-card c-filters" hidden></div><div class="c-list" aria-live="polite"></div>`;
+      const q = (x) => root.querySelector(x), list = q(".c-list"), bar = q(".c-tools"), filters = q(".c-filters");
+      let rows = [], skill = "", name = "", tongue = "", only = false, sort = "";
+      const SORT = { "": () => 0, low: (a, b) => a.rate - b.rate, high: (a, b) => b.rate - a.rate, exp: (a, b) => b.years - a.years, orders: (a, b) => b.chats - a.chats, rating: (a, b) => (b.rating || 0) - (a.rating || 0) };
       const paint = () => {
-        const shown = rows.filter((a) => (!skill || a.skills.includes(skill)) && (!tongue || a.languages.includes(tongue)) && (!only || a.status === "online"));
-        list.innerHTML = shown.length ? shown.map((a) => `<a class="k-card c-person" href="/astrologer?id=${a.id}"><span class="c-face" aria-hidden="true">${esc(a.name[0])}</span><div><h2>${esc(a.name)}</h2><p>${a.skills.map(esc).join(", ")}</p><p>${a.languages.map(esc).join(", ")} · ${t(`${a.years} years`, `${a.years} वर्ष`)}</p><p>${stars(a)}</p></div><div class="c-side">${badge(a.status)}<span>${rate(a)}</span><small>${queue(a)}</small></div></a>`).join("")
-          : card("", `<div class="c-center"><h2>${rows.length ? t("No one matches right now", "अभी कोई मेल नहीं") : t("Our first astrologers are joining", "हमारे पहले ज्योतिषी जुड़ रहे हैं")}</h2><p>${rows.length ? t("Clear a filter to see more people.", "और लोग देखने के लिए फ़िल्टर हटाएँ।") : t("Every astrologer is checked before they appear here. Meanwhile, all the free tools are open.", "हर ज्योतिषी की जाँच के बाद ही नाम यहाँ आता है। तब तक सभी निःशुल्क टूल उपलब्ध हैं।")}</p>${rows.length ? "" : `<a class="k-button" href="/join">${t("Are you an astrologer? Apply", "क्या आप ज्योतिषी हैं? आवेदन करें")}</a>`}</div>`);
+        const shown = rows.filter((a) => (!skill || a.skills.includes(skill)) && (!tongue || a.languages.includes(tongue)) && (!only || a.status === "online") && a.name.toLowerCase().includes(name)).sort(SORT[sort]);
+        list.innerHTML = shown.length ? shown.map(personCard).join("") : card("", `<div class="c-center"><h2>${rows.length ? t("No astrologer matches", "कोई ज्योतिषी नहीं मिला") : t("Our first astrologers are joining", "हमारे पहले ज्योतिषी जुड़ रहे हैं")}</h2><p>${rows.length ? t("Try another name or clear a filter.", "दूसरा नाम लिखें या फ़िल्टर हटाएँ।") : t("We check every astrologer before listing them. Until then, your free kundli is ready.", "सूची में आने से पहले हम हर ज्योतिषी की जाँच करते हैं। तब तक आपकी निःशुल्क कुंडली तैयार है।")}</p>${rows.length ? "" : `<div class="k-actions c-mid-actions"><a class="k-button k-primary" href="/birth-details">${t("Get Free Kundli", "निःशुल्क कुंडली पाएँ")}</a><a class="k-button" href="/join">${t("Sign up as Astrologer", "ज्योतिषी बनें")}</a></div>`}</div>`);
+        wireCards(list);
       };
       const load = async () => {
         rows = await api("/astrologers");
-        if (rows.length && !filters.innerHTML) {
-          const opts = (k) => [...new Set(rows.flatMap((a) => a[k]))].sort().map((x) => `<option>${esc(x)}</option>`).join("");
-          filters.innerHTML = `<label>${t("Skill", "विद्या")}<select data-s><option value="">${t("All", "सभी")}</option>${opts("skills")}</select></label><label>${t("Language", "भाषा")}<select data-l><option value="">${t("All", "सभी")}</option>${opts("languages")}</select></label><label class="checkbox"><input type="checkbox" data-o> ${t("Online now", "अभी ऑनलाइन")}</label>`;
-          filters.querySelector("[data-s]").onchange = (ev) => { skill = ev.target.value; paint(); };
-          filters.querySelector("[data-l]").onchange = (ev) => { tongue = ev.target.value; paint(); };
-          filters.querySelector("[data-o]").onchange = (ev) => { only = ev.target.checked; paint(); };
+        if (rows.length && bar.hidden) {
+          bar.hidden = false;
+          const all = (k) => [...new Set(rows.flatMap((a) => a[k]))].sort();
+          const pills = q(".c-pills");
+          pills.innerHTML = ["", ...all("skills")].map((x) => `<button type="button" class="c-pill" data-skill="${esc(x)}" aria-pressed="${x === ""}">${x ? esc(x) : t("All", "सभी")}</button>`).join("");
+          pills.onclick = (ev) => { const b = ev.target.closest("[data-skill]"); if (!b) return; skill = b.dataset.skill; pills.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); paint(); };
+          filters.innerHTML = `<label>${t("Sort by", "क्रम")}<select data-t><option value="">${t("Recommended", "सुझाए गए")}</option><option value="low">${t("Price: low to high", "दर: कम से अधिक")}</option><option value="high">${t("Price: high to low", "दर: अधिक से कम")}</option><option value="exp">${t("Experience", "अनुभव")}</option><option value="orders">${t("Orders", "ऑर्डर")}</option><option value="rating">${t("Rating", "रेटिंग")}</option></select></label><label>${t("Language", "भाषा")}<select data-l><option value="">${t("All", "सभी")}</option>${all("languages").map((x) => `<option>${esc(x)}</option>`).join("")}</select></label><label class="checkbox"><input type="checkbox" data-o> ${t("Online now", "अभी ऑनलाइन")}</label>`;
+          q("[data-filter]").onclick = (ev) => { filters.hidden = !filters.hidden; ev.currentTarget.setAttribute("aria-expanded", String(!filters.hidden)); };
+          q("[data-t]").onchange = (ev) => { sort = ev.target.value; paint(); };
+          q("[data-l]").onchange = (ev) => { tongue = ev.target.value; paint(); };
+          q("[data-o]").onchange = (ev) => { only = ev.target.checked; paint(); };
+          q(".c-find input").oninput = (ev) => { name = ev.target.value.trim().toLowerCase(); paint(); };
         }
         paint();
       };
       await load();
-      every(root.firstElementChild, 15000, load);
+      every(list, 15000, load);
     },
   },
   "/astrologer": {
-    title: () => [t("Astrologer", "ज्योतिषी"), ""],
+    title: () => ["", ""],
     async show({ root, profiles, toast }) {
       const [a, m] = await Promise.all([api("/astrologers/" + encodeURIComponent(here().get("id"))), me()]);
       const need = a.rate * m.min_minutes, free = m.user ? m.free : m.free_minutes > 0;
-      const why = a.status === "offline" ? t("Offline right now. Check back later.", "अभी ऑफ़लाइन हैं। बाद में देखें।") : m.open_chat ? t("Finish your open chat first.", "पहले अपनी खुली चैट समाप्त करें।") : m.user && !free && m.balance < need ? t(`You need at least ${rupees(need)} in your wallet, enough for ${m.min_minutes} minutes.`, `वॉलेट में कम से कम ${rupees(need)} चाहिए, यानी ${m.min_minutes} मिनट के लिए।`) : "";
-      root.innerHTML = `${testNote(m)}` + card("", `<div class="c-person c-big"><span class="c-face" aria-hidden="true">${esc(a.name[0])}</span><div><h2>${esc(a.name)}</h2><p>${a.skills.map(esc).join(", ")}</p><p>${a.languages.map(esc).join(", ")} · ${t(`${a.years} years’ experience`, `${a.years} वर्ष का अनुभव`)}</p><p>${stars(a)} · ${t(`${a.chats} chats here`, `यहाँ ${a.chats} चैट`)}</p></div><div class="c-side">${badge(a.status)}<span>${rate(a)}</span><small>${queue(a)}</small></div></div><p class="c-bio">${esc(a.bio)}</p>`) +
-        (!m.user ? signIn(free ? t(`Your first ${m.free_minutes} minutes are free`, `आपके पहले ${m.free_minutes} मिनट निःशुल्क`) : t("Sign in to start a chat", "चैट के लिए साइन इन करें")) : why ? card("", `<div class="c-center"><p>${why}</p>${m.open_chat ? `<a class="k-button k-primary" href="/chat?id=${m.open_chat}">${t("Return to chat", "चैट पर लौटें")}</a>` : a.status === "offline" ? "" : `<a class="k-button k-primary" href="/wallet?next=${encodeURIComponent("/astrologer?id=" + a.id)}">${t("Add money", "पैसे जोड़ें")}</a>`}</div>`)
-          : card(t("Your question and birth details", "आपका प्रश्न और जन्म विवरण"), `<form class="k-form"><div class="form-grid">${profiles.length ? `<label class="field full">${t("Use a saved profile", "सहेजी प्रोफ़ाइल चुनें")}<select data-p><option value="">${t("Enter new details", "नया विवरण भरें")}</option>${profiles.map((p) => `<option value="${esc(p.id)}">${esc(p.data.name)}</option>`).join("")}</select></label>` : ""}<label class="field full">${t("What would you like to ask?", "आप क्या पूछना चाहते हैं?")}<textarea name="topic" required maxlength="500" rows="3"></textarea></label>${momentFields()}${placeFields()}</div><p class="k-help">${free ? t(`Your first ${m.free_minutes} minutes are free. After that it’s ${rupees(a.rate)} a minute if you have money in your wallet; otherwise the chat ends.`, `पहले ${m.free_minutes} मिनट निःशुल्क। उसके बाद वॉलेट में पैसे हों तो ${rupees(a.rate)} प्रति मिनट, अन्यथा चैट समाप्त हो जाएगी।`) : t(`${rupees(a.rate)} a minute, charged as each minute begins.`, `${rupees(a.rate)} प्रति मिनट, हर मिनट शुरू होते ही कटेगा।`)} ${t("The astrologer sees your first name, question and birth details.", "ज्योतिषी को आपका पहला नाम, प्रश्न और जन्म विवरण दिखेगा।")}</p><button class="k-button k-primary" type="submit">${a.status === "busy" || a.waiting ? t("Join the queue", "कतार में लगें") : t("Ask for a chat", "चैट का अनुरोध करें")}</button></form>`)) +
-        card(t("Reviews", "समीक्षाएँ"), a.latest.length ? a.latest.map((r) => `<div class="c-review"><p><b>${esc(r.name)}</b> <span class="c-stars">${"★".repeat(r.rating)}</span> <small>${when(r.ended)}</small></p>${r.review ? `<p>${esc(r.review)}</p>` : ""}</div>`).join("") : `<p>${t("No reviews yet. Only people who finished a chat here can leave one.", "अभी कोई समीक्षा नहीं। केवल यहाँ चैट पूरी करने वाले ही लिख सकते हैं।")}</p>`);
+      const why = a.status === "offline" ? t("Offline right now. Check back later.", "अभी ऑफ़लाइन हैं। बाद में देखें।") : m.open_chat ? t("Finish your open chat first.", "पहले अपनी खुली चैट समाप्त करें।") : m.user && !free && m.balance < need ? t(`To chat with ${esc(a.name)} you need a balance of ${m.min_minutes} minutes (${rupees(need)}).`, `${esc(a.name)} से चैट के लिए ${m.min_minutes} मिनट की राशि (${rupees(need)}) चाहिए।`) : "";
+      root.innerHTML = `${testNote(m)}` + card("", `<div class="c-profile">${face(a, "big")}<div><h1>${esc(a.name)} ${verified()}</h1><p>${a.skills.map(esc).join(", ")}</p><p>${a.languages.map(esc).join(", ")}</p><p>${t(`Exp: ${a.years} years`, `अनुभव: ${a.years} वर्ष`)}</p><p class="c-rate"><b>${rupees(a.rate)}</b>/${t("min", "मिनट")}</p></div></div><ul class="c-facts"><li><b>${a.chats}</b>${t("Orders", "ऑर्डर")}</li><li><b>${a.rating ? "★ " + a.rating : t("New", "नए")}</b>${a.reviews ? t(`${a.reviews} ratings`, `${a.reviews} रेटिंग`) : t("Rating", "रेटिंग")}</li><li><b>${badge(a.status)}</b>${a.wait && a.status !== "offline" ? t(`Wait ~ ${a.wait}m`, `प्रतीक्षा ~ ${a.wait} मि`) : t("Status", "स्थिति")}</li></ul><h2>${t("About me", "मेरे बारे में")}</h2><p class="c-bio">${esc(a.bio)}</p>`) +
+        (!m.user ? signIn(free ? t(`Your first ${m.free_minutes} minutes are free`, `आपके पहले ${m.free_minutes} मिनट निःशुल्क`) : t("Sign in to start a chat", "चैट के लिए साइन इन करें")) : why ? card("", `<div class="c-center"><p>${why}</p>${m.open_chat ? `<a class="k-button k-primary" href="/chat?id=${m.open_chat}">${t("Return to chat", "चैट पर लौटें")}</a>` : a.status === "offline" ? "" : `<a class="k-button k-primary" href="/wallet?next=${encodeURIComponent("/astrologer?id=" + a.id)}">${t("Recharge now", "अभी रिचार्ज करें")}</a>`}</div>`)
+          : card(t("Chat Intake Form", "चैट फ़ॉर्म"), `<form class="k-form" id="ask"><div class="form-grid">${profiles.length ? `<label class="field full">${t("Use a saved profile", "सहेजी प्रोफ़ाइल चुनें")}<select data-p><option value="">${t("Enter new details", "नया विवरण भरें")}</option>${profiles.map((p) => `<option value="${esc(p.id)}">${esc(p.data.name)}</option>`).join("")}</select></label>` : ""}<label class="field full">${t("What would you like to ask?", "आप क्या पूछना चाहते हैं?")}<textarea name="topic" required maxlength="500" rows="3"></textarea></label>${momentFields()}${placeFields()}</div><p class="k-help">${free ? t(`Your first ${m.free_minutes} minutes are free. After that it’s ${rupees(a.rate)} a minute if you have money in your wallet; otherwise the chat ends.`, `पहले ${m.free_minutes} मिनट निःशुल्क। उसके बाद वॉलेट में पैसे हों तो ${rupees(a.rate)} प्रति मिनट, अन्यथा चैट समाप्त हो जाएगी।`) : t(`${rupees(a.rate)} a minute, charged as each minute begins.`, `${rupees(a.rate)} प्रति मिनट, हर मिनट शुरू होते ही कटेगा।`)} ${t("The astrologer sees your first name, question and birth details.", "ज्योतिषी को आपका पहला नाम, प्रश्न और जन्म विवरण दिखेगा।")}</p><button class="k-button k-primary" type="submit">${a.status === "busy" || a.waiting ? t("Join waitlist", "प्रतीक्षा सूची में जुड़ें") : t(`Start chat with ${esc(a.name)}`, `${esc(a.name)} से चैट शुरू करें`)}</button></form>`)) +
+        card(t("Ratings and reviews", "रेटिंग और समीक्षाएँ"), a.latest.length ? a.latest.map((r) => `<div class="c-review"><p><b>${esc(r.name)}</b> <span class="c-stars">${"★".repeat(r.rating)}</span> <small>${when(r.ended)}</small></p>${r.review ? `<p>${esc(r.review)}</p>` : ""}</div>`).join("") : `<p>${t("No reviews yet. Only people who finished a chat here can leave one.", "अभी कोई समीक्षा नहीं। केवल यहाँ चैट पूरी करने वाले ही लिख सकते हैं।")}</p>`);
       const f = root.querySelector("form");
+      if (location.hash === "#ask") (f || root.querySelector(".c-center"))?.scrollIntoView({ block: "start" });
       if (!f) return;
       bindPlaces(toast);
       const p = f.querySelector("[data-p]");
@@ -93,26 +109,26 @@ const VIEW = {
       }, toast);
     },
   },
-  "/chat": { title: () => [t("Chat", "चैट"), ""], show: chatRoom },
+  "/chat": { title: () => ["", ""], show: chatRoom },
   "/my-chats": {
-    title: () => [t("My chats", "मेरी चैट"), ""],
+    title: () => [t("Order <span>History</span>", "ऑर्डर <span>इतिहास</span>"), ""],
     async show({ root }) {
       const m = await me();
       if (!m.user) { root.innerHTML = signIn(t("Sign in to see your chats", "अपनी चैट देखने के लिए साइन इन करें")); return; }
       const rows = await api("/chats");
-      root.innerHTML = card("", rows.length ? rows.map((c) => `<a class="c-row" href="/chat?id=${c.id}"><span><b>${esc(c.astrologer.name)}</b><small>${esc(c.topic)}</small></span><span>${when(c.created)}<small>${c.state === "ended" ? rupees(c.charged) : t(c.state === "missed" ? "Didn’t start" : "Open now", c.state === "missed" ? "शुरू नहीं हुई" : "अभी खुली")}</small></span></a>`).join("") : `<div class="c-center"><p>${t("Your chats will be kept here.", "आपकी चैट यहाँ रहेंगी।")}</p><a class="k-button k-primary" href="/consult">${t("Find an astrologer", "ज्योतिषी खोजें")}</a></div>`);
+      root.innerHTML = card("", rows.length ? rows.map((c) => `<a class="c-row" href="/chat?id=${c.id}">${face(c.astrologer, "tiny")}<span><b>${esc(c.astrologer.name)}</b><small>${esc(c.topic)}</small></span><span>${when(c.created)}<small>${c.state === "ended" ? rupees(c.charged) : t(c.state === "missed" ? "Didn’t start" : "Open now", c.state === "missed" ? "शुरू नहीं हुई" : "अभी खुली")}</small></span></a>`).join("") : `<div class="c-center"><p>${t("Your chats will be kept here.", "आपकी चैट यहाँ रहेंगी।")}</p><a class="k-button k-primary" href="/consult">${t("Find an astrologer", "ज्योतिषी खोजें")}</a></div>`);
     },
   },
   "/wallet": {
-    title: () => [t("Wallet", "वॉलेट"), t("Money you add is used for chats, one minute at a time.", "जोड़ा गया पैसा चैट में प्रति मिनट कटता है।")],
+    title: () => [t("Wallet", "वॉलेट"), ""],
     async show({ root, toast }) {
       const m = await me();
       if (!m.user) { root.innerHTML = signIn(t("Sign in to open your wallet", "वॉलेट के लिए साइन इन करें")); return; }
       const x = await api("/wallet"), live = x.mode === "live";
-      const KIND = { topup: ["Money added", "पैसे जोड़े"], test: ["Test credits", "परीक्षण क्रेडिट"], chat: ["Chat", "चैट"], refund: ["Refund", "वापसी"] };
-      root.innerHTML = testNote(m) + `<div class="t-two">` + card(t("Balance", "शेष राशि"), `<p class="t-score"><b>${rupees(x.balance)}</b></p>`) +
-        card(live ? t("Add money", "पैसे जोड़ें") : t("Add test credits", "परीक्षण क्रेडिट जोड़ें"), `<div class="c-amounts">${(live ? [100, 200, 500, 1000, 2000] : [100, 200, 500]).map((a) => `<button type="button" class="k-button" data-a="${a * 100}">₹${a}</button>`).join("")}</div><p class="k-help">${live ? t("Paid securely through Razorpay (UPI, cards, netbanking).", "Razorpay से सुरक्षित भुगतान (UPI, कार्ड, नेटबैंकिंग)।") : t("These are for trying the site. They have no value.", "ये केवल आज़माने के लिए हैं, इनका कोई मूल्य नहीं।")}</p>`) + `</div>` +
-        card(t("History", "इतिहास"), x.lines.length ? x.lines.map((l) => `<div class="c-row"><span><b>${t(...KIND[l.kind])}</b><small>${when(l.created)}</small></span><span class="${l.amount > 0 ? "c-plus" : ""}">${l.amount > 0 ? "+" : "−"}${rupees(Math.abs(l.amount))}</span></div>`).join("") : `<p>${t("Nothing yet.", "अभी कुछ नहीं।")}</p>`);
+      const KIND = { topup: ["Recharge", "रिचार्ज"], test: ["Test credits", "परीक्षण क्रेडिट"], chat: ["Chat", "चैट"], refund: ["Refund", "वापसी"] };
+      root.innerHTML = testNote(m) + `<div class="t-two">` + card(t("Available balance", "उपलब्ध राशि"), `<p class="t-score"><b>${rupees(x.balance)}</b></p>`) +
+        card(live ? t("Recharge", "रिचार्ज") : t("Recharge (test)", "रिचार्ज (परीक्षण)"), `<div class="c-amounts">${(live ? [100, 200, 500, 1000, 2000] : [100, 200, 500]).map((a) => `<button type="button" class="k-button" data-a="${a * 100}">₹${a}</button>`).join("")}</div><p class="k-help">${live ? t("Paid securely through Razorpay (UPI, cards, netbanking).", "Razorpay से सुरक्षित भुगतान (UPI, कार्ड, नेटबैंकिंग)।") : t("These are for trying the site. They have no value.", "ये केवल आज़माने के लिए हैं, इनका कोई मूल्य नहीं।")}</p>`) + `</div>` +
+        card(t("Wallet transactions", "वॉलेट लेनदेन"), x.lines.length ? x.lines.map((l) => `<div class="c-row"><span><b>${t(...KIND[l.kind])}</b><small>${when(l.created)}</small></span><span class="${l.amount > 0 ? "c-plus" : ""}">${l.amount > 0 ? "+" : "−"}${rupees(Math.abs(l.amount))}</span></div>`).join("") : `<p>${t("Nothing yet.", "अभी कुछ नहीं।")}</p>`);
       const next = here().get("next"), done = () => go(next && /^\/[a-z]/.test(next) ? next : "/wallet");
       root.querySelectorAll("[data-a]").forEach((b) => (b.onclick = async () => {
         b.disabled = true;
@@ -124,7 +140,7 @@ const VIEW = {
     },
   },
   "/account": {
-    title: () => [t("Your account", "आपका खाता"), ""],
+    title: () => [t("Your <span>Account</span>", "आपका <span>खाता</span>"), ""],
     async show({ root, toast }) {
       const m = await me(), next = here().get("next"), target = next && /^\/[a-z]/.test(next) ? next : "/consult";
       if (m.user) {
@@ -145,7 +161,7 @@ const VIEW = {
     },
   },
   "/how-it-works": {
-    title: () => [t("How consultations work", "परामर्श कैसे काम करता है"), t("Billing, refunds and privacy in plain words.", "बिलिंग, वापसी और गोपनीयता, सरल शब्दों में।")],
+    title: () => [t("Billing <span>& Refunds</span>", "बिलिंग <span>और वापसी</span>"), t("Billing, refunds and privacy in plain words.", "बिलिंग, वापसी और गोपनीयता, सरल शब्दों में।")],
     async show({ root }) {
       const m = await me();
       const part = (h, items) => card(h, `<ul class="c-rules">${items.map((i) => `<li>${i}</li>`).join("")}</ul>`);
@@ -204,14 +220,16 @@ async function chatRoom({ root, toast }) {
     refresh();
   };
   const other = () => esc(v.me === "customer" ? v.astrologer.name : v.customer.name);
-  const bubble = (m) => `<div class="c-msg ${m.mine ? "mine" : ""}"><p>${esc(m.body)}</p></div>`;
+  const at = (x) => new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit" }).format(new Date(x * 1000));
+  const bubble = (m) => `<div class="c-msg ${m.mine ? "mine" : ""}"><p>${esc(m.body)}</p><small>${at(m.at)}</small></div>`;
+  const who = () => face(v.me === "customer" ? v.astrologer : v.customer, "tiny");
   function refresh() {
     const log = root.querySelector(".c-log");
     if (log) {
       const have = log.childElementCount;
       if (have < lines.length) { log.insertAdjacentHTML("beforeend", lines.slice(have).map(bubble).join("")); log.scrollTop = log.scrollHeight; }
     }
-    if (state === "waiting") root.querySelector(".c-place").textContent = v.astrologer.status === "offline" ? t("The astrologer has gone offline. You can wait or cancel.", "ज्योतिषी ऑफ़लाइन हो गए हैं। प्रतीक्षा करें या रद्द करें।") : v.ahead ? t(`${v.ahead} ahead of you`, `आपसे आगे ${v.ahead}`) : t("You’re next", "अगली बारी आपकी है");
+    if (state === "waiting") root.querySelector(".c-place").textContent = v.astrologer.status === "offline" ? t("The astrologer has gone offline. You can wait or cancel.", "ज्योतिषी ऑफ़लाइन हो गए हैं। प्रतीक्षा करें या रद्द करें।") : v.ahead ? t(`${v.ahead} ahead of you, about ${v.wait} min`, `आपसे आगे ${v.ahead}, लगभग ${v.wait} मिनट`) : t("You’re next", "अगली बारी आपकी है");
     timer = v.seconds_left === null ? 0 : Date.now() + v.seconds_left * 1000;
     clock();
   }
@@ -228,9 +246,9 @@ async function chatRoom({ root, toast }) {
     const b = v.birth || {};
     const birth = b.date ? `<details class="c-birth" ${v.me === "astrologer" && state !== "ended" ? "open" : ""}><summary>${v.me === "astrologer" ? t("Question and birth details", "प्रश्न और जन्म विवरण") : t("What you shared", "आपने जो बताया")}</summary><p>${esc(v.topic)}</p><p>${esc(b.date)} · ${esc(b.time)} · ${esc(b.place)}</p>${v.me === "astrologer" ? `<button type="button" class="k-button" data-kundli>${t("Open kundli", "कुंडली देखें")}</button><div class="c-kundli"></div>` : ""}</details>` : "";
     if (state === "waiting" || state === "accepted") {
-      root.innerHTML = card("", `<div class="c-center"><div class="k-loading"><span></span>${t(`Waiting for ${other()}`, `${other()} की प्रतीक्षा`)}</div><h2 class="c-place">${state === "accepted" ? t("Connecting…", "जुड़ रहे हैं…") : ""}</h2><p>${t("Keep this page open. Waiting is free, and the clock starts only when you’re both here.", "यह पेज खुला रखें। प्रतीक्षा निःशुल्क है, समय दोनों के आने पर ही शुरू होगा।")}</p><button type="button" class="k-button" data-end>${t("Cancel request", "अनुरोध रद्द करें")}</button></div>`);
+      root.innerHTML = card("", `<div class="c-center">${face(v.astrologer, "big")}<div class="k-loading"><span></span>${t(`Waiting for ${other()}`, `${other()} की प्रतीक्षा`)}</div><h2 class="c-place">${state === "accepted" ? t("Connecting…", "जुड़ रहे हैं…") : ""}</h2><p>${t("Keep this page open. Waiting is free, and the clock starts only when you’re both here.", "यह पेज खुला रखें। प्रतीक्षा निःशुल्क है, समय दोनों के आने पर ही शुरू होगा।")}</p><button type="button" class="k-button" data-end>${t("Cancel request", "अनुरोध रद्द करें")}</button></div>`);
     } else if (state === "active") {
-      root.innerHTML = `<section class="k-card c-room"><header><div><h2>${other()}</h2><span class="c-clock" role="timer"></span></div><button type="button" class="k-button" data-end>${t("End chat", "चैट समाप्त करें")}</button></header>${birth}<p class="k-alert c-low" hidden>${t("Under 2 minutes left.", "2 मिनट से कम शेष।")} <button type="button" class="k-button" data-add>${v.mode === "test" ? t("Add ₹100 test credits", "₹100 परीक्षण क्रेडिट जोड़ें") : t("Add ₹100", "₹100 जोड़ें")}</button></p><div class="c-help" hidden></div><div class="c-log" aria-live="polite"></div><form class="c-say"><input name="body" maxlength="2000" autocomplete="off" aria-label="${t("Message", "संदेश")}" placeholder="${t("Write a message", "संदेश लिखें")}"><button class="k-button k-primary" type="submit">${t("Send", "भेजें")}</button></form></section>`;
+      root.innerHTML = `<section class="k-card c-room"><header>${who()}<div><h2>${other()}</h2><span class="c-clock" role="timer"></span></div><button type="button" class="k-button" data-end>${t("End", "समाप्त")}</button></header>${birth}<p class="k-alert c-low" hidden>${t("Under 2 minutes left.", "2 मिनट से कम शेष।")} <button type="button" class="k-button" data-add>${v.mode === "test" ? t("Add ₹100 test credits", "₹100 परीक्षण क्रेडिट जोड़ें") : t("Add ₹100", "₹100 जोड़ें")}</button></p><div class="c-help" hidden></div><div class="c-log" aria-live="polite"></div><form class="c-say"><input name="body" maxlength="2000" autocomplete="off" aria-label="${t("Message", "संदेश")}" placeholder="${t("Write a message", "संदेश लिखें")}"><button class="k-button k-primary" type="submit">${t("Send", "भेजें")}</button></form></section>`;
       root.querySelector("[data-add]").onclick = async (ev) => { ev.target.disabled = true; try { if (v.mode === "test") await api("/wallet/test", { amount: 10000 }); else await payRazorpay(10000); await load(); } catch (err) { toast(err.message); } ev.target.disabled = false; };
       const f = root.querySelector(".c-say");
       submitting(f, async () => {

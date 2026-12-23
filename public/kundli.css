@@ -1577,19 +1577,41 @@
   font-weight: 600;
   margin-top: 2px;
 }
+.k-dasha th[scope="row"] {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 13px;
+}
+.k-dasha td small {
+  display: block;
+  color: #656e59;
+}
+.k-dasha td:last-child:has(button) {
+  text-align: right;
+}
+.kundli-mode .k-dasha tr.k-period-active > * {
+  background: #f8f2e2;
+}
 .k-drill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: #72572c;
+  border: 1px solid #a28650;
+  background: #fffffc;
+  color: #5d4722;
+  border-radius: 999px;
+  padding: 7px 14px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
+  cursor: pointer;
 }
-.k-drill svg {
-  width: 15px;
+.k-drill:hover {
+  background: #f2eddf;
 }
-.k-period:disabled {
-  opacity: 1;
+.k-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 .k-levelup {
   display: flex;
