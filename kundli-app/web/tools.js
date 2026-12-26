@@ -8,6 +8,10 @@ import { CONSULT_VIEWS } from "/consult.js";
 import { homePage } from "/home.js";
 import { shell, wireShell } from "/shell.js";
 import { DESK_VIEWS } from "/desk.js";
+import { JOIN_VIEWS } from "/join.js";
+import { OFFICE_VIEWS } from "/office.js";
+import { DAILY_VIEWS } from "/daily.js";
+import { PRACTICE_VIEWS, practiceBar } from "/practice.js";
 const { t } = w;
 
 const DELHI = { place: "Delhi, India", latitude: 28.65195, longitude: 77.23149, timezone: "Asia/Kolkata" };
@@ -194,7 +198,7 @@ const VIEWS = {
   },
 };
 
-Object.assign(VIEWS, TAROT_VIEWS, CONSULT_VIEWS, DESK_VIEWS);
+Object.assign(VIEWS, TAROT_VIEWS, CONSULT_VIEWS, DESK_VIEWS, JOIN_VIEWS, OFFICE_VIEWS, DAILY_VIEWS, PRACTICE_VIEWS);
 
 export function mountTool(path, { profiles, toast, rerender }) {
   document.body.classList.add("kundli-mode");
@@ -202,10 +206,12 @@ export function mountTool(path, { profiles, toast, rerender }) {
   const main = document.querySelector("#main"), home = path === "/";
   const [title, sub] = home ? ["", ""] : VIEWS[path].title();
   main.innerHTML = shell(path, home ? '<div id="t-root" class="h-root"></div>' : `<div class="k-content"><div class="k-heading"><div><h1>${title}</h1>${sub ? `<p>${sub}</p>` : ""}</div></div><div id="t-root"></div></div>`);
-  wireShell(main, path, rerender);
+  wireShell(main, path, rerender, practiceBar);
   const root = main.querySelector("#t-root");
   if (home) { homePage(root); return; }
   const shown = VIEWS[path].show({ root, profiles, toast, rerender });
+  // On a phone the chosen tab can sit off to the side of its row.
+  shown?.then?.(() => root.querySelector('.k-tabs [aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "center" }), () => {});
   if (shown?.catch) {
     if (!root.innerHTML) root.innerHTML = `<div class="k-loading" role="status"><span></span>${t("Opening…", "खुल रहा है…")}</div>`;
     shown.catch((err) => { if (root.isConnected) root.innerHTML = `<p class="k-error" role="alert">${esc(err.message)}</p>`; });

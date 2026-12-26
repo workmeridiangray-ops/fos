@@ -16,12 +16,15 @@ import server  # noqa: E402
 BIRTH = dict(date="1990-05-12", time="10:30", place="Pune", timezone="Asia/Kolkata", latitude=18.5, longitude=73.8)
 
 
+FORM = dict(legal_name="Guru", phone="98765 43210", city="Pune", strongest="Vedic", skills=["Vedic"], languages=["Hindi"], years=5, paid_years=3, learned="Family", hours_a_day=4, when="Evenings", adult=True)
+
+
 @pytest.fixture
 def world(monkeypatch):
     if os.environ.get("TEST_DATABASE_URL"):
         monkeypatch.setattr(M, "db", M.storage.Store(url=os.environ["TEST_DATABASE_URL"]))
         with M.db.tx():
-            for t in "users logins astrologers wallets ledger chats messages topups refunds payouts settings audit".split():
+            for t in "users logins astrologers wallets ledger chats messages topups refunds payouts settings audit applications papers prefs changes contacts notes tickets ticket_lines steps quality staff photos".split():
                 M.db.run(f"DELETE FROM {t}")
     else:
         monkeypatch.setattr(M, "db", M.storage.Store(path=":memory:"))
@@ -50,14 +53,14 @@ def world(monkeypatch):
     assert w.admin.post("/api/m/admin/claim", json={"code": "wrong wrong wrong wrong"}).status_code == 403
     assert w.admin.post("/api/m/admin/claim", json={"code": "a-long-test-only-code"}).status_code == 200
     w.guru = w.person("Guru")
-    assert w.guru.post("/api/m/apply", json=dict(name="Guru", skills=["Vedic"], languages=["Hindi"], years=5, bio="x" * 50, rate=2000)).status_code == 200
+    assert w.guru.post("/api/m/apply", json=FORM).status_code == 200
     w.gid = w.admin.get("/api/m/admin").json()["astrologers"][0]["id"]
     w.user = w.person("Asha")
     return w
 
 
 def approve(w, share=50):
-    assert w.admin.post("/api/m/admin/astrologer", json=dict(id=w.gid, status="approved", rate=2000, share=share)).status_code == 200
+    assert w.admin.post("/api/m/admin/astrologer", json=dict(id=w.gid, status="approved", rate=2000, share=share, skip=True)).status_code == 200
     assert w.guru.post("/api/m/desk/online", json={"online": True}).status_code == 200
 
 

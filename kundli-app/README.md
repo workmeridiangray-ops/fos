@@ -22,3 +22,11 @@ Tools: kundli, matching, panchang, dosha and Sade Sati, rashi, transits, festiva
 | `RAZORPAY_WEBHOOK_SECRET` | Webhook at `/api/m/wallet/webhook`, event `payment.captured` |
 
 Until payments are on, the site runs in test mode with free credits. Clear test data in admin before going live. Tests: set `TEST_DATABASE_URL` to run them on Postgres.
+
+## Joining, profiles, CRM and office
+
+- `people.py`: joining steps, interview scores, papers, profile approvals, the astrologer's customer records, statements, help requests, staff roles, quality checks, rota, accounts and the Tally/CSV files.
+- `practice.py`: practice mode at `/practice`. Each visitor gets a private in-memory copy with made-up people and can act as customer, applicant, astrologer or owner. It never touches the real database.
+- `PAPERS_KEY` (a Fernet key) encrypts PAN and bank details. Papers can only be sent when both `PAPERS_KEY` and `DATABASE_URL` are set. Losing the key makes saved papers unreadable.
+- Opening papers or a transcript, and every decision made in the office, is written to the audit log.
+- Rashifal and muhurat rules are in `tools.py`. Wedding dates are tested against the published Delhi list for January and February 2027.

@@ -28,6 +28,8 @@ os.environ["CHART_API_KEY"] = secrets.token_urlsafe(32)
 sys.path.insert(0, str(HERE))
 import api as engine  # noqa: E402
 import market  # noqa: E402
+import people  # noqa: E402,F401  (adds its routes)
+import practice  # noqa: E402
 import tools  # noqa: E402
 
 from fastapi import FastAPI, HTTPException, Request  # noqa: E402
@@ -84,9 +86,11 @@ def limit(request, bucket, count):
 
 @app.middleware("http")
 async def guard(request, call_next):
-    most = 65536 if request.url.path in ("/api/m/wallet/webhook", "/api/m/photo") else 8192
+    most = 65536 if request.url.path in ("/api/m/wallet/webhook", "/api/m/photo") else 900000 if request.url.path == "/api/m/join/papers" else 16384
     if request.method == "POST" and int(request.headers.get("content-length") or most + 1) > most:
         return JSONResponse({"error": "Request too large."}, 413)
+    if practice.COOKIE in request.cookies and request.url.path.startswith("/api/m/"):
+        market.db.space.set(practice.find(request.cookies[practice.COOKIE]))
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
@@ -292,9 +296,46 @@ async def calendar(request: Request):
         raise HTTPException(422, "The calendar needs a place where the sun rises and sets every day.")
 
 
+@lru_cache(maxsize=40)
+def day_reading(day):
+    return tools.rashifal(day)
+
+
+@app.get("/api/rashifal")
+def rashifal(request: Request, day: str = ""):
+    limit(request, "tools", 90)
+    try:
+        when = date.fromisoformat(day)
+    except ValueError:
+        raise HTTPException(422, "Check the date.")
+    if abs((when - date.today()).days) > 40:
+        raise HTTPException(422, "Rashifal covers about a month either side of today.")
+    return day_reading(when)
+
+
+class Search(Spot):
+    purpose: str
+    date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+
+@app.post("/api/muhurat")
+async def muhurat(request: Request):
+    b = await parse(request, Search)
+    try:
+        first = date.fromisoformat(b.date)
+    except ValueError:
+        raise HTTPException(422, "Check the date.")
+    if b.purpose not in tools.MUHURAT or not 1950 <= first.year <= 2099:
+        raise HTTPException(422, "Choose a purpose and a month.")
+    try:
+        return await asyncio.to_thread(tools.muhurat, b.purpose, first, 62, zone_of(b.timezone), b.latitude, b.longitude)
+    except tools.NoSunrise as exc:
+        raise HTTPException(422, str(exc))
+
+
 PUBLIC = {p: ROOT / "public" / p for p in ("kundli.js", "kundli-model.js", "kundli.css", "styles.css", "fonts.css", "AGPL-3.0.txt")}
 PUBLIC |= {"assets/" + n: ROOT / "public" / "assets" / n for n in ("kundli-emblem.webp", "kundli-wordmark.webp", *(f"font-{i}.ttf" for i in range(7)))}
-PUBLIC |= {n: HERE / "web" / n for n in ("app.js", "tools.js", "fields.js", "words.js", "tarot.js", "tarot-deck.js", "consult.js", "desk.js", "shell.js", "home.js", "app.css", "skin.css", "source.html")}
+PUBLIC |= {n: HERE / "web" / n for n in ("app.js", "tools.js", "fields.js", "words.js", "tarot.js", "tarot-deck.js", "consult.js", "desk.js", "shell.js", "home.js", "photo.js", "daily.js", "join.js", "office.js", "practice.js", "app.css", "skin.css", "source.html")}
 
 
 PAGES = {
@@ -305,6 +346,9 @@ PAGES = {
     "dosha": ("Manglik, Kaal Sarp and Sade Sati check", "See whether your chart has Manglik or Kaal Sarp, with every Sade Sati period and its dates."),
     "rashi": ("Find your Rashi, Nakshatra, Lagna and name letters", "Your Moon sign, birth star, pada and ascendant, with the traditional baby name letters."),
     "gochar": ("Gochar: today's planet transits on your chart", "Where each planet is today, counted from your Moon sign and ascendant."),
+    "rashifal": ("Aaj ka Rashifal: today's horoscope for all 12 signs", "Free daily rashifal in English and Hindi for every Moon sign, worked out from today's planet positions."),
+    "muhurat": ("Shubh Muhurat finder for marriage, griha pravesh, vehicle and more", "Find shubh muhurat dates and times for your own town: marriage, griha pravesh, vehicle, business, naming, property and travel."),
+    "choghadiya": ("Today's Choghadiya, Rahu Kaal and Hora", "Good and bad times today for your town, with Rahu Kaal, Choghadiya and planetary hora."),
     "festivals": ("Hindu festival and Ekadashi dates for your city", "Ekadashi, Purnima, Pradosh, Sankashti and major festival dates calculated for your town."),
     "numerology": ("Numerology: Mulank, Bhagyank, name and mobile number", "Work out your Mulank, Bhagyank, name number and mobile number total."),
     "tarot": ("Free Tarot reading: 7 kinds of pull", "Pull tarot cards online: daily card, yes or no, past present future, love, career, decision and Celtic Cross. English and Hindi."),
@@ -318,7 +362,7 @@ PAGES = {
     "consult": ("Chat with an astrologer", "Talk to an astrologer by chat and pay by the minute. See rates, languages and reviews first."),
     "how-it-works": ("How consultations, billing and refunds work", "How per-minute chats, wallet money, refunds and privacy work on Flames of Shiva."),
     "join": ("Join as an astrologer", "Apply to offer paid chats on Flames of Shiva. Set your rate and choose when you are online."),
-    "astrologer": ("Astrologer", ""), "wallet": ("Wallet", ""), "chat": ("Chat", ""), "my-chats": ("My chats", ""), "account": ("Account", ""), "desk": ("Astrologer desk", ""), "admin": ("Admin", ""),
+    "astrologer": ("Astrologer", ""), "wallet": ("Wallet", ""), "chat": ("Chat", ""), "my-chats": ("My chats", ""), "account": ("Account", ""), "desk": ("Astrologer desk", ""), "help": ("Help", ""), "practice": ("Practice mode", ""), "admin": ("Admin", ""),
     "kundli": ("My kundli", ""), "kundli-saved": ("Saved charts", ""), "kundli-overview": ("Kundli", ""),
 }
 SHELL = (HERE / "web" / "index.html").read_text(encoding="utf-8")

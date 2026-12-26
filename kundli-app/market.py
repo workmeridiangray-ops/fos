@@ -15,13 +15,14 @@ import secrets
 import time
 import urllib.request
 import uuid
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from starlette.concurrency import run_in_threadpool
 
 import store as storage
 
-db = storage.from_env()
+db = storage.Door(storage.from_env())
 router = APIRouter(prefix="/api/m")
 now = time.time
 DEFAULTS = {"min_minutes": 5, "free_minutes": 3, "share": 50, "min_payout": 50000}
@@ -34,6 +35,11 @@ HOOK_SECRET = os.environ.get("RAZORPAY_WEBHOOK_SECRET", "")
 def mode():
     """Real money needs payment keys and a database that survives restarts."""
     return "live" if RAZOR_ID and RAZOR_SECRET and db.lasting else "test"
+
+
+def space():
+    """The practice space this request is in, if any."""
+    return db.space.get() if isinstance(db, storage.Door) else None
 
 
 def fail(status, text):
@@ -81,6 +87,8 @@ def digest(token):
 
 
 def visitor(request):
+    if space():
+        return db.one("SELECT * FROM users WHERE id=?", space().people[space().role])
     token = request.cookies.get("fos_login", "")
     if not token:
         return None
@@ -89,9 +97,20 @@ def visitor(request):
 
 def member(request, role=None):
     user = visitor(request) or fail(401, "Please sign in first.")
-    if role == "admin" and user["role"] != "admin":
-        fail(403, "This area is for the site owner.")
+    if role and role not in areas(user):
+        fail(403, "This area is for the site owner." if role == "admin" else "You don’t have access to this area.")
     return user
+
+
+AREAS = ("recruiter", "support", "finance")
+
+
+def areas(user):
+    """Which parts of the office this person may open."""
+    if user["role"] == "admin":
+        return ("admin", *AREAS)
+    row = db.one("SELECT roles FROM staff WHERE id=?", user["id"])
+    return tuple(json.loads(row["roles"])) if row else ()
 
 
 def sign_in(user_id, request, response):
@@ -100,6 +119,11 @@ def sign_in(user_id, request, response):
     db.run("INSERT INTO logins VALUES(?,?,?)", digest(token), user_id, now() + 30 * 86400)
     local = request.headers.get("host", "").startswith(("localhost", "127.", "test"))
     response.set_cookie("fos_login", token, max_age=30 * 86400, httponly=True, secure=not local, samesite="lax", path="/")
+
+
+def real_only():
+    if space():
+        fail(409, "You’re in practice mode. Leave it first to use a real account.")
 
 
 def noted(actor, action, target):
@@ -112,12 +136,12 @@ def balance(user_id, account="wallet", kind=None):
     return row["balance"] if row else 0
 
 
-def post(user_id, account, kind_mode, kind, amount, ref):
+def post(user_id, account, kind_mode, kind, amount, ref, at=None):
     """Add to a ledger line and its balance together."""
     if not amount:
         return
     db.run("INSERT INTO wallets VALUES(?,?,?,?) ON CONFLICT(user_id,account,mode) DO UPDATE SET balance=wallets.balance+excluded.balance", user_id, account, kind_mode, amount)
-    db.run("INSERT INTO ledger VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(user_id,account,mode,kind,ref) DO UPDATE SET amount=ledger.amount+excluded.amount", uid(), user_id, account, kind_mode, kind, amount, ref, now())
+    db.run("INSERT INTO ledger VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(user_id,account,mode,kind,ref) DO UPDATE SET amount=ledger.amount+excluded.amount", uid(), user_id, account, kind_mode, kind, amount, ref, at or now())
 
 
 def bill(chat, minutes):
@@ -190,10 +214,36 @@ def seconds_left(chat):
     return max(0, int(chat["started"] + 60 * minutes - now()))
 
 
+def prefs(id):
+    row = db.one("SELECT data FROM prefs WHERE id=?", id)
+    return json.loads(row["data"]) if row else {}
+
+
+def india(at=None):
+    return datetime.fromtimestamp(at or now(), timezone(timedelta(hours=5, minutes=30)))
+
+
 def presence(row):
     if not row["online"] or now() - row["seen"] > ONLINE_FOR:
         return "offline"
-    return "busy" if busy(row["id"]) else "online"
+    p = prefs(row["id"])
+    if india().date().isoformat() in p.get("holidays", []):
+        return "offline"
+    if p.get("daily") and db.one("SELECT COUNT(*) AS n FROM chats WHERE astrologer=? AND state='ended' AND created>?", row["id"], now() - 86400)["n"] >= p["daily"]:
+        return "offline"
+    if busy(row["id"]):
+        return "busy"
+    if p.get("pause"):  # a short rest between chats
+        last = db.one("SELECT MAX(ended) AS n FROM chats WHERE astrologer=? AND state='ended'", row["id"])["n"]
+        if last and now() - last < p["pause"] * 60:
+            return "busy"
+    return "online"
+
+
+def price(row, p=None):
+    """The rate today, after any offer the astrologer is running."""
+    offer = (prefs(row["id"]) if p is None else p).get("offer") or {}
+    return row["rate"] * (100 - offer["percent"]) // 100 if offer and offer["until"] >= india().date().isoformat() else row["rate"]
 
 
 def photo_of(astrologer):
@@ -216,7 +266,12 @@ def card(row, full=False):
     out = {k: row[k] for k in ("id", "name", "years", "rate", "bio")} | {
         "skills": json.loads(row["skills"]), "languages": json.loads(row["languages"]), "status": presence(row), "waiting": waiting,
         "photo": photo_of(row["id"]), "wait": wait_for(row, waiting), "reviews": marks["reviews"], "rating": round(float(marks["rating"]), 1) if marks["rating"] else None, "chats": marks["chats"]}
+    p, more = prefs(row["id"]), db.one("SELECT stage,details FROM applications WHERE id=?", row["id"])
+    details = json.loads(more["details"]) if more else {}
+    out |= {"rate": price(row, p), "was": row["rate"], "offer_until": p["offer"]["until"] if price(row, p) < row["rate"] else None, "topics": details.get("topics", []),
+            "badge": "trial" if more and more["stage"] == "trial" else "top" if marks["chats"] >= 50 and out["rating"] and out["rating"] >= 4.7 else "verified"}
     if full:
+        out |= {"hours": p.get("hours", {}), "method": details.get("method", ""), "remedies": details.get("remedies", ""), "avoid": details.get("avoid", ""), "free_chat": p.get("free_ok", True)}
         out["latest"] = db.all("SELECT c.rating,c.review,c.ended,u.name FROM chats c JOIN users u ON u.id=c.customer WHERE c.astrologer=? AND c.rating IS NOT NULL AND c.mode=? ORDER BY c.ended DESC LIMIT 20", row["id"], mode())
         for r in out["latest"]:
             r["name"] = r["name"].split()[0]
@@ -292,17 +347,18 @@ def slow(request, bucket, count):
 def me(user, data, request, response):
     s = settings()
     online = sum(presence(r) == "online" for r in db.all("SELECT * FROM astrologers WHERE status='approved' AND online=1"))
-    out = {"online": online, "mode": mode(), "lasting": db.lasting, "min_minutes": s["min_minutes"], "free_minutes": s["free_minutes"], "user": None}
+    out = {"online": online, "mode": mode(), "lasting": db.lasting, "min_minutes": s["min_minutes"], "free_minutes": s["free_minutes"], "share": s["share"], "user": None, "practice": space().role if space() else None}
     if user:
         a = db.one("SELECT status FROM astrologers WHERE id=?", user["id"])
         current = db.one("SELECT id FROM chats WHERE customer=? AND state IN ('waiting','accepted','active')", user["id"])
-        out |= {"user": {"name": user["name"], "email": user["email"], "admin": user["role"] == "admin", "astrologer": a["status"] if a else None},
+        out |= {"user": {"name": user["name"], "email": user["email"], "admin": user["role"] == "admin", "areas": areas(user), "astrologer": a["status"] if a else None},
                 "balance": balance(user["id"]), "free": not user["free_used"] and s["free_minutes"] > 0, "open_chat": current["id"] if current else None}
     return out
 
 
 @route("POST", "/signup", open_to_all=True)
 def signup(user, data, request, response):
+    real_only()
     slow(request, "auth", 12)
     name, email = text(data, "name", 80), text(data, "email", 160, 5).lower()
     password = text(data, "password", 200, 8, "password (at least 8 characters)")
@@ -320,6 +376,7 @@ def signup(user, data, request, response):
 
 @route("POST", "/login", open_to_all=True)
 def login(user, data, request, response):
+    real_only()
     slow(request, "auth", 12)
     row = db.one("SELECT * FROM users WHERE email=?", text(data, "email", 160).lower())
     if not matches(text(data, "password", 200), row["password"] if row else BLANK) or not row or row["blocked"]:
@@ -330,6 +387,7 @@ def login(user, data, request, response):
 
 @route("POST", "/logout", open_to_all=True)
 def logout(user, data, request, response):
+    real_only()
     db.run("DELETE FROM logins WHERE token=?", digest(request.cookies.get("fos_login", "")))
     response.delete_cookie("fos_login", path="/")
     return {"ok": True}
@@ -337,6 +395,7 @@ def logout(user, data, request, response):
 
 @route("POST", "/delete-account")
 def delete_account(user, data, request, response):
+    real_only()
     if not matches(text(data, "password", 200), user["password"]):
         fail(401, "The password is not right.")
     if db.one("SELECT id FROM chats WHERE (customer=? OR astrologer=?) AND state IN ('waiting','accepted','active')", user["id"], user["id"]):
@@ -347,6 +406,13 @@ def delete_account(user, data, request, response):
     db.run("DELETE FROM messages WHERE chat IN (SELECT id FROM chats WHERE customer=?)", user["id"])
     db.run("UPDATE messages SET body='' WHERE sender=?", user["id"])
     db.run("UPDATE chats SET birth='{}',review='',topic='' WHERE customer=?", user["id"])
+    for table in ("applications", "papers", "prefs", "staff"):
+        db.run(f"DELETE FROM {table} WHERE id=?", user["id"])
+    for table in ("contacts", "notes"):
+        db.run(f"DELETE FROM {table} WHERE customer=? OR astrologer=?", user["id"], user["id"])
+    db.run("DELETE FROM changes WHERE astrologer=?", user["id"])
+    db.run("DELETE FROM ticket_lines WHERE ticket IN (SELECT id FROM tickets WHERE user_id=?)", user["id"])
+    db.run("DELETE FROM tickets WHERE user_id=?", user["id"])
     db.run("DELETE FROM astrologers WHERE id=?", user["id"])
     db.run("DELETE FROM photos WHERE id=?", user["id"])
     db.run("DELETE FROM logins WHERE user_id=?", user["id"])
@@ -379,10 +445,13 @@ def ask(user, data, request, response):
         fail(409, "This astrologer has just gone offline. Try another.")
     if db.one("SELECT id FROM chats WHERE customer=? AND state IN ('waiting','accepted','active')", user["id"]):
         fail(409, "You already have an open chat.")
-    s = settings()
-    free = s["free_minutes"] if not user["free_used"] else 0
-    if not free and balance(user["id"]) < a["rate"] * s["min_minutes"]:
-        fail(402, f"Add money first. You need at least ₹{a['rate'] * s['min_minutes'] / 100:g}, enough for {s['min_minutes']} minutes.")
+    if db.one("SELECT blocked FROM contacts WHERE astrologer=? AND customer=? AND blocked=1", a["id"], user["id"]):
+        fail(409, "This astrologer can’t take this request. Try another.")
+    s, p = settings(), prefs(a["id"])
+    cost = price(a, p)
+    free = s["free_minutes"] if not user["free_used"] and p.get("free_ok", True) else 0
+    if not free and balance(user["id"]) < cost * s["min_minutes"]:
+        fail(402, f"Add money first. You need at least ₹{cost * s['min_minutes'] / 100:g}, enough for {s['min_minutes']} minutes.")
     b = data.get("birth")
     if not isinstance(b, dict):
         fail(422, "Add the birth details.")
@@ -394,7 +463,7 @@ def ask(user, data, request, response):
         birth[k] = v
     new = uid()
     db.run("INSERT INTO chats(id,customer,astrologer,mode,state,topic,birth,rate,share,free_minutes,created,seen_customer) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-           new, user["id"], a["id"], mode(), "waiting", text(data, "topic", 500), json.dumps(birth), a["rate"], a["share"], free, now(), now())
+           new, user["id"], a["id"], mode(), "waiting", text(data, "topic", 500), json.dumps(birth), cost, a["share"], free, now(), now())
     return {"id": new}
 
 
@@ -412,6 +481,8 @@ def history(user, data, request, response):
 
 @route("GET", "/chats/{id}")
 def look(user, data, request, response):
+    if space():
+        space().play(data["id"])
     chat, at = settle(involved(user, data)), now()
     side = "customer" if chat["customer"] == user["id"] else "astrologer"
     if chat["state"] in OPEN:
@@ -422,7 +493,8 @@ def look(user, data, request, response):
         # The clock starts only when both people are in the room.
         if chat["state"] == "accepted" and side == "customer":
             db.run("UPDATE chats SET state='active',started=?,seen_astrologer=? WHERE id=?", at, at, chat["id"])
-            db.run("UPDATE users SET free_used=1 WHERE id=?", user["id"])
+            if chat["free_minutes"]:
+                db.run("UPDATE users SET free_used=1 WHERE id=?", user["id"])
             chat.update(state="active", started=at, seen_astrologer=at)
             settle(chat, at)
     after = int(data["after"]) if str(data.get("after", "")).isdigit() else 0
@@ -578,19 +650,6 @@ def listed(data, key):
     return json.dumps([i.strip() for i in items], ensure_ascii=False)
 
 
-@route("POST", "/apply")
-def apply(user, data, request, response):
-    slow(request, "apply", 6)
-    old = db.one("SELECT status FROM astrologers WHERE id=?", user["id"])
-    if old and old["status"] not in ("applied", "rejected"):
-        fail(409, "You’re already registered.")
-    values = (text(data, "name", 80, label="display name"), listed(data, "skills"), listed(data, "languages"), whole(data, "years", 0, 70, "years of experience"),
-              text(data, "bio", 1500, 40, "about you (at least 40 characters)"), whole(data, "rate", 500, 50000, "rate"))
-    db.run("DELETE FROM astrologers WHERE id=?", user["id"])
-    db.run("INSERT INTO astrologers(id,name,skills,languages,years,bio,rate,share,status,created) VALUES(?,?,?,?,?,?,?,?,?,?)", user["id"], *values, settings()["share"], "applied", now())
-    return {"ok": True}
-
-
 @route("POST", "/photo")
 def save_photo(user, data, request, response):
     slow(request, "photo", 10)
@@ -623,10 +682,13 @@ def desk_owner(user):
 @route("GET", "/desk")
 def desk(user, data, request, response):
     a = desk_owner(user)
+    if space():
+        space().visit(a)
     db.run("UPDATE astrologers SET seen=? WHERE id=?", now(), user["id"])
     chats = [settle(c) for c in db.all("SELECT * FROM chats WHERE astrologer=? AND state IN ('waiting','accepted','active') ORDER BY created", user["id"])]
     done = db.all("SELECT * FROM chats WHERE astrologer=? AND state IN ('ended','missed') ORDER BY created DESC LIMIT 30", user["id"])
     return {"profile": {k: a[k] for k in ("name", "status", "note", "rate", "share", "bio", "years")} | {"photo": photo_of(user["id"]), "online": bool(a["online"]), "skills": json.loads(a["skills"]), "languages": json.loads(a["languages"])},
+            "paid_to": json.loads(papers["hint"])["pay"] if (papers := db.one("SELECT hint FROM papers WHERE id=? AND state='verified'", user["id"])) else None,
             "mode": mode(), "queue": [chat_view(c, user) for c in chats if c["state"] in OPEN], "recent": [chat_view(c, user) for c in done],
             "earnings": balance(user["id"], "earnings"), "min_payout": settings()["min_payout"],
             "payouts": db.all("SELECT amount,state,reference,created FROM payouts WHERE astrologer=? AND mode=? ORDER BY created DESC LIMIT 30", user["id"], mode())}
@@ -661,9 +723,17 @@ def ask_payout(user, data, request, response):
         fail(409, f"Payouts start at ₹{low / 100:g}.")
     if db.one("SELECT id FROM refunds r WHERE state='open' AND chat IN (SELECT id FROM chats WHERE astrologer=?)", user["id"]):
         fail(409, "A refund request on one of your chats is being reviewed. Try again after that.")
-    to, new = text(data, "send_to", 120, 5, "UPI ID"), uid()
-    if not re.fullmatch(r"[\w.\-]{2,}@[A-Za-z]{2,}", to):
-        fail(422, "Enter a UPI ID, such as name@bank.")
+    p = db.one("SELECT * FROM papers WHERE id=?", user["id"])
+    if mode() == "live" and not (p and p["state"] == "verified"):
+        fail(409, "Your PAN and payment details need to be checked before the first payout.")
+    if p and p["hold"] > now():
+        fail(409, "Payouts are on hold for 48 hours after a change of payment details.")
+    if p and p["state"] == "verified":
+        to, new = json.loads(p["hint"])["pay"], uid()  # the full details stay in the encrypted record
+    else:
+        to, new = text(data, "send_to", 120, 5, "UPI ID"), uid()
+        if not re.fullmatch(r"[\w.\-]{2,}@[A-Za-z]{2,}", to):
+            fail(422, "Enter a UPI ID, such as name@bank.")
     post(user["id"], "earnings", mode(), "payout", -amount, new)
     db.run("INSERT INTO payouts(id,astrologer,mode,amount,send_to,state,created) VALUES(?,?,?,?,?,?,?)", new, user["id"], mode(), amount, to, "open", now())
     return {"ok": True}
@@ -687,12 +757,12 @@ def overview(user, data, request, response):
     took = db.one("SELECT COALESCE(SUM(paid_minutes*rate),0) AS gross, COALESCE(SUM(paid_minutes),0) AS minutes, COUNT(*) AS chats FROM chats WHERE state='ended' AND refunded=0 AND mode=?", m)
     paid = db.one("SELECT COALESCE(SUM(amount),0) AS n FROM ledger WHERE account='earnings' AND mode=? AND kind IN ('chat','refund')", m)["n"]
     name = "SELECT name FROM astrologers WHERE id="
-    return {"mode": m, "lasting": db.lasting, "keys": bool(RAZOR_ID and RAZOR_SECRET), "webhook": bool(HOOK_SECRET), "settings": settings(),
+    return {"mode": m, "lasting": db.lasting, "keys": bool(RAZOR_ID and RAZOR_SECRET), "webhook": bool(HOOK_SECRET), "papers": bool(os.environ.get("PAPERS_KEY")), "settings": settings(),
             "totals": {"gross": int(took["gross"]), "minutes": int(took["minutes"]), "chats": took["chats"], "astrologers": int(paid), "platform": int(took["gross"]) - int(paid),
                        "held": int(db.one("SELECT COALESCE(SUM(balance),0) AS n FROM wallets WHERE account='wallet' AND mode=?", m)["n"]), "customers": db.one("SELECT COUNT(*) AS n FROM users WHERE blocked=0")["n"]},
             "astrologers": [{k: a[k] for k in ("id", "name", "years", "bio", "rate", "share", "status", "note", "created", "email")} | {"skills": json.loads(a["skills"]), "languages": json.loads(a["languages"]), "photo": photo_of(a["id"]), "presence": presence(a), "owed": balance(a["id"], "earnings")}
                             for a in db.all("SELECT a.*,u.email FROM astrologers a JOIN users u ON u.id=a.id ORDER BY a.created DESC")],
-            "refunds": db.all(f"SELECT r.id,r.reason,r.state,r.created,c.paid_minutes*c.rate AS amount,c.reason AS ended,c.replies,({name}c.astrologer) AS astrologer FROM refunds r JOIN chats c ON c.id=r.chat ORDER BY r.created DESC LIMIT 50"),
+            "refunds": db.all(f"SELECT r.id,r.chat,r.reason,r.state,r.created,c.paid_minutes*c.rate AS amount,c.reason AS ended,c.replies,({name}c.astrologer) AS astrologer FROM refunds r JOIN chats c ON c.id=r.chat ORDER BY r.created DESC LIMIT 50"),
             "payouts": db.all(f"SELECT p.*,({name}p.astrologer) AS name FROM payouts p ORDER BY p.created DESC LIMIT 50"),
             "chats": db.all(f"SELECT c.id,c.state,c.reason,c.created,c.paid_minutes,c.paid_minutes*c.rate AS amount,c.rating,c.mode,({name}c.astrologer) AS astrologer FROM chats c ORDER BY c.created DESC LIMIT 50")}
 
@@ -704,13 +774,18 @@ def review(user, data, request, response):
     if status not in ("approved", "rejected", "suspended"):
         fail(422, "Choose approve, reject or suspend.")
     note = data.get("note") if isinstance(data.get("note"), str) else ""
+    if status == "approved" and a["status"] == "applied":
+        if data.get("skip") is not True:
+            fail(409, "Move them through the joining steps, or choose to approve without the steps.")
+        db.run("UPDATE applications SET stage='live',note='',updated=? WHERE id=?", now(), a["id"])
+        noted(user["id"], "approved without the joining steps", a["id"])
     db.run("UPDATE astrologers SET status=?,rate=?,share=?,note=?,online=CASE WHEN ?='approved' THEN online ELSE 0 END WHERE id=?",
            status, whole(data, "rate", 500, 50000, "rate"), whole(data, "share", 1, 100, "share"), note.strip()[:500], status, a["id"])
     noted(user["id"], status, a["id"])
     return {"ok": True}
 
 
-@route("POST", "/admin/refund", role="admin")
+@route("POST", "/admin/refund", role="support")
 def decide(user, data, request, response):
     r = db.one("SELECT * FROM refunds WHERE id=? AND state='open'", text(data, "id", 60)) or fail(404, "This request is already closed.")
     chat = db.one("SELECT * FROM chats WHERE id=?", r["chat"])
@@ -723,7 +798,7 @@ def decide(user, data, request, response):
     return {"ok": True}
 
 
-@route("POST", "/admin/payout", role="admin")
+@route("POST", "/admin/payout", role="finance")
 def pay(user, data, request, response):
     p = db.one("SELECT * FROM payouts WHERE id=? AND state='open'", text(data, "id", 60)) or fail(404, "This payout is already closed.")
     if data.get("paid") is True:
@@ -747,7 +822,7 @@ def change(user, data, request, response):
 def clear_test(user, data, request, response):
     if db.one("SELECT id FROM chats WHERE mode='test' AND state IN ('waiting','accepted','active')"):
         fail(409, "A test chat is still open. End it first.")
-    for table in ("messages", "refunds"):
+    for table in ("messages", "refunds", "quality"):
         db.run(f"DELETE FROM {table} WHERE chat IN (SELECT id FROM chats WHERE mode='test')")
     for table in ("chats", "ledger", "wallets", "payouts"):
         db.run(f"DELETE FROM {table} WHERE mode='test'")

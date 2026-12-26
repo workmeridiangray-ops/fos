@@ -291,3 +291,99 @@ def match(groom, bride):
         ("tara", 3, tara), ("yoni", 4, YONI_POINTS[YONI[gn]][YONI[bn]]), ("maitri", 5, maitri), ("gana", 6, GANA_POINTS[GANA[gn]][GANA[bn]]),
         ("bhakoot", 7, 0 if gap in (1, 11, 4, 8, 5, 7) else 7), ("nadi", 8, 0 if nadi(gn) == nadi(bn) else 8)]
     return {"kootas": [{"name": n, "max": m, "points": p} for n, m, p in kootas], "total": sum(k[2] for k in kootas)}
+
+
+# ---------- daily rashifal: a fixed rule over real transits, counted from each Moon sign
+GOOD = {"Sun": (3, 6, 10, 11), "Moon": (1, 3, 6, 7, 10, 11), "Mars": (3, 6, 11), "Mercury": (2, 4, 6, 8, 10, 11),
+        "Jupiter": (2, 5, 7, 9, 11), "Venus": (1, 2, 3, 4, 5, 8, 9, 11, 12), "Saturn": (3, 6, 11)}
+AREAS = {"love": ("Moon", "Venus"), "work": ("Sun", "Saturn", "Moon"), "money": ("Jupiter", "Mercury"), "energy": ("Moon", "Mars", "Sun")}
+
+
+def rashifal(day):
+    noon = to_jd(datetime(day.year, day.month, day.day, 12, tzinfo=timezone(timedelta(hours=5, minutes=30))))
+    p, out = positions(noon), []
+    for sign in range(12):
+        at = {n: (p[n]["sign"] - sign) % 12 + 1 for n in GOOD}
+        good = {n: at[n] in GOOD[n] for n in GOOD}
+        marks = {k: 2 + round(3 * sum(good[n] for n in who) / len(who)) for k, who in AREAS.items()}
+        # One slower planet is featured each day, so the page changes daily.
+        star = ("Sun", "Mars", "Mercury", "Jupiter", "Venus", "Saturn")[(day.toordinal() + sign) % 6]
+        out.append({"moon_house": at["Moon"], "areas": marks, "planet": star, "house": at[star], "good": good[star]})
+    return {"date": day.isoformat(), "moon_sign": p["Moon"]["sign"], "nakshatra": int(p["Moon"]["longitude"] // NAK), "signs": out}
+
+
+# ---------- muhurat: (nakshatras, weekdays from Sunday, Sun signs or None, amanta months or None, needs Jupiter and Venus visible)
+MUHURAT = {
+    "marriage": ((3, 4, 9, 11, 12, 14, 16, 18, 20, 25, 26), (0, 1, 2, 3, 4, 5, 6), (0, 1, 2, 7, 9, 10), None, True),
+    "home": ((3, 4, 11, 13, 16, 20, 22, 23, 25, 26), (1, 3, 4, 5, 6), None, (1, 2, 8, 10, 11), True),
+    "vehicle": ((0, 3, 4, 6, 7, 12, 13, 14, 16, 21, 22, 23, 26), (0, 1, 3, 4, 5), None, None, False),
+    "business": ((0, 3, 4, 7, 11, 12, 13, 16, 20, 25, 26), (1, 3, 4, 5), None, None, False),
+    "naming": ((0, 3, 4, 6, 7, 11, 12, 13, 14, 16, 20, 21, 22, 23, 25, 26), (1, 3, 4, 5), None, None, False),
+    "property": ((4, 6, 8, 9, 10, 15, 16, 18, 19, 24, 26), (4, 5), None, None, False),
+    "travel": ((0, 4, 6, 7, 12, 16, 21, 22, 26), (0, 1, 3, 4, 5), None, None, False),
+}
+
+
+BAD_YOGA = (0, 5, 8, 9, 16, 26)  # Vishkambha, Atiganda, Shula, Ganda, Vyatipata, Vaidhriti
+
+
+def hidden(jd):
+    """Jupiter or Venus too close to the Sun to be seen."""
+    sun = sidereal(jd, swe.SUN)[0]
+    gap = lambda b: abs((sidereal(jd, b)[0] - sun + 180) % 360 - 180)
+    return gap(swe.JUPITER) < 11 or gap(swe.VENUS) < 9
+
+
+def overlap(a, b):
+    return [(max(x, u), min(y, v)) for x, y in a for u, v in b if min(y, v) > max(x, u)]
+
+
+def runs(angle, start, end, size, rate, allowed):
+    out, t = [], start
+    for index, finish in segments(angle, start, end, size, rate):
+        if index in allowed and out and t - out[-1][1] < 1e-3:
+            out[-1] = (out[-1][0], min(finish, end))
+        elif index in allowed:
+            out.append((t, min(finish, end)))
+        t = finish
+    return out
+
+
+def muhurat(purpose, first, days, zone, lat, lon):
+    stars, weekdays, suns, months, visible = MUHURAT[purpose]
+    tithis = [i for i in range(30) if i % 15 not in (3, 8, 13) and i != 29]  # no 4th, 9th, 14th or Amavasya
+    if purpose == "marriage":  # wedding lists keep these, and judge yoga and nakshatra quarters instead
+        tithis = list(range(27))
+    calm = [i for i in range(27) if i not in BAD_YOGA]
+    clear = [i for i in range(60) if i == 0 or i > 56 or (i - 1) % 7 != 6]  # no Vishti (Bhadra)
+    found = []
+    for n in range(days):
+        d = first + timedelta(days=n)
+        week = (d.weekday() + 1) % 7
+        if week not in weekdays:
+            continue
+        _, up, down, following = sun_day(d, zone, lat, lon)
+        if suns and int(sidereal(up, swe.SUN)[0] // 30) not in suns:
+            continue
+        month, added = lunar_month(up)
+        if (suns or months) and added or months and month not in months:
+            continue
+        # Vishnu's four months of rest: Ashadha Shukla 11 to Kartika Shukla 11.
+        light = elongation(up) // 12
+        if purpose in ("marriage", "home") and (month in (4, 5, 6) or month == 3 and light >= 10 or month == 7 and light < 10):
+            continue
+        if visible and hidden(up):
+            continue
+        end = following if purpose == "marriage" else down
+        eighth = (down - up) / 8
+        rahu = up + (RAHU[week] - 1) * eighth
+        times = [(up, rahu), (rahu + eighth, end)]
+        if purpose == "marriage":
+            times = overlap([(up, end)], runs(moon, up, end, NAK / 4, 13.18, [i for i in range(108) if i not in (36, 72, 107)]))
+        for angle, size, rate, allowed in ((yoga_angle, NAK, 14.16, calm), (moon, NAK, 13.18, stars), (elongation, 12, 12.19, tithis), (elongation, 6, 12.19, clear)):
+            times = overlap(times, runs(angle, up, end, size, rate, allowed))
+        times = [(a, b) for a, b in times if b - a > .75 / 24]
+        if times:
+            found.append({"date": d.isoformat(), "weekday": week, "nakshatra": int(moon(times[0][0] + 1e-4) // NAK), "tithi": int(elongation(times[0][0] + 1e-4) // 12),
+                          "times": [[local(a, zone), local(b, zone)] for a, b in times]})
+    return found

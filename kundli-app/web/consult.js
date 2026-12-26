@@ -7,13 +7,28 @@ import * as w from "/words.js";
 const { t } = w;
 
 export const api = (path, body) => server("/m" + path, body);
-export const rupees = (p) => "₹" + new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(p / 100);
+export const rupees = (p) => "₹" + new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2, minimumFractionDigits: p % 100 ? 2 : 0 }).format(p / 100);
 export const when = (s) => (s ? new Intl.DateTimeFormat(t("en-IN", "hi-IN-u-nu-latn"), { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(new Date(s * 1000)) : "—");
 export const card = (title, inner, cls = "") => `<section class="k-card ${cls}">${title ? `<h2>${title}</h2>` : ""}${inner}</section>`;
 export const me = () => api("/me");
+export const TOPIC = {
+  marriage: ["Marriage", "विवाह"], love: ["Love", "प्रेम"], career: ["Career and jobs", "करियर और नौकरी"], business: ["Business", "व्यापार"], money: ["Money", "धन"], children: ["Children", "संतान"], education: ["Studies", "शिक्षा"],
+  property: ["House and property", "मकान और संपत्ति"], legal: ["Court matters", "कानूनी मामले"], travel: ["Travel abroad", "विदेश यात्रा"], family: ["Family", "परिवार"],
+};
+// Words people use, in English, Hindi and Hindi typed in English letters.
+const HEARD = {
+  marriage: /marr|wedding|shaadi|shadi|vivah|rishta|manglik|husband|wife|pati|patni|divorce|talaq|शादी|विवाह|रिश्त|पति|पत्नी|तलाक/i, love: /love|breakup|break up|relationship|boyfriend|girlfriend|\bex\b|pyaar|pyar|prem|प्यार|प्रेम|ब्रेकअप/i,
+  career: /job|career|promotion|transfer|boss|office|naukri|interview|salary|नौकरी|करियर|प्रमोशन|तबादला/i, business: /business|shop|startup|partner|dhandha|vyapar|dukaan|dukan|व्यापार|दुकान|धंधा/i, money: /money|loan|debt|paisa|paise|karz|karza|savings|पैस|कर्ज|धन\b/i,
+  children: /child|baby|pregnan|santan|bachch|kids|संतान|बच्च/i, education: /exam|study|studies|college|school|marks|padhai|neet|jee|upsc|पढ़ाई|परीक्षा/i, property: /house|home|flat|property|land|plot|ghar|makaan|makan|zameen|मकान|घर\b|ज़मीन|जमीन|संपत्ति/i,
+  legal: /court|case|police|legal|lawyer|mukadma|कोर्ट|मुकदम|केस/i, travel: /abroad|visa|foreign|travel|videsh|settle|विदेश|वीज़ा|वीजा/i, family: /family|parents|mother|father|brother|sister|in-laws|sasural|saas|parivar|परिवार|माता|पिता|ससुराल/i,
+};
+export const heard = (words) => Object.keys(HEARD).filter((k) => HEARD[k].test(words));
+// Topic first, then who is free now, then rating.
+export const suggest = (rows, topics) => rows.map((a) => ({ a, fit: a.topics.filter((x) => topics.includes(x)) })).filter((x) => x.fit.length)
+  .sort((x, y) => y.fit.length - x.fit.length || ["online", "busy", "offline"].indexOf(x.a.status) - ["online", "busy", "offline"].indexOf(y.a.status) || (y.a.rating || 0) - (x.a.rating || 0)).slice(0, 3);
 const go = (href) => { const a = document.createElement("a"); a.href = href; document.body.append(a); a.click(); a.remove(); };
 export const here = () => new URLSearchParams(location.search);
-export const testNote = (m) => (m.mode === "test" ? `<p class="k-alert">${t("Test mode: no real money is used.", "परीक्षण मोड: असली पैसा नहीं लगता।")}${m.lasting ? "" : " " + t("Accounts and chats are wiped whenever the server restarts.", "सर्वर दोबारा शुरू होने पर खाते और चैट मिट जाते हैं।")}</p>` : "");
+export const testNote = (m) => (m.mode === "test" && !m.practice ? `<p class="k-alert">${t("Test mode: no real money is used.", "परीक्षण मोड: असली पैसा नहीं लगता।")}${m.lasting ? "" : " " + t("Accounts and chats are wiped whenever the server restarts.", "सर्वर दोबारा शुरू होने पर खाते और चैट मिट जाते हैं।")}</p>` : "");
 export const signIn = (text) => card("", `<div class="c-center"><h2>${text}</h2><a class="k-button k-primary" href="/account?next=${encodeURIComponent(location.pathname + location.search)}">${t("Sign in or create an account", "साइन इन करें या खाता बनाएँ")}</a></div>`);
 export function submitting(form, work, toast) {
   form.onsubmit = async (ev) => {
@@ -38,7 +53,8 @@ export const face = (a, big = "") => `<span class="c-face ${big} ${a.status ? "i
 const fiveStars = (a) => (a.rating ? `<span class="c-five" role="img" aria-label="${a.rating} / 5" style="--r:${(a.rating / 5) * 100}%">★★★★★</span>` : `<span class="c-new">${t("NEW", "नए")}</span>`);
 const orders = (a) => (a.chats ? `<small>${t(a.chats === 1 ? "1 order" : `${a.chats} orders`, `${a.chats} ऑर्डर`)}</small>` : "");
 const wait = (a) => (a.status === "offline" || !a.wait ? "" : `<small class="c-wait">${t(`Wait ~ ${a.wait}m`, `प्रतीक्षा ~ ${a.wait} मि`)}</small>`);
-export const personCard = (a) => `<article class="k-card c-person" data-open="/astrologer?id=${a.id}"><div class="c-left">${face(a)}${fiveStars(a)}${orders(a)}</div><div class="c-mid"><h2><a href="/astrologer?id=${a.id}">${esc(a.name)}</a> ${verified()}</h2><p>${a.skills.map(esc).join(", ")}</p><p>${a.languages.map(esc).join(", ")}</p><p>${t(`Exp: ${a.years} years`, `अनुभव: ${a.years} वर्ष`)}</p><p class="c-rate"><b>${rupees(a.rate)}</b>/${t("min", "मिनट")}</p></div><div class="c-side"><a class="c-chat ${a.status}" href="/astrologer?id=${a.id}#ask">${a.status === "offline" ? t("Offline", "ऑफ़लाइन") : t("Chat", "चैट")}</a>${wait(a)}</div></article>`;
+const cost = (a) => `${a.was > a.rate ? `<s>${rupees(a.was)}</s> ` : ""}<b>${rupees(a.rate)}</b>/${t("min", "मिनट")}`;
+export const personCard = (a) => `<article class="k-card c-person" data-open="/astrologer?id=${a.id}"><div class="c-left">${face(a)}${fiveStars(a)}${orders(a)}${a.badge === "top" ? `<small class="c-top">${t("Top rated", "सर्वश्रेष्ठ")}</small>` : ""}</div><div class="c-mid"><h2><a href="/astrologer?id=${a.id}">${esc(a.name)}</a> ${verified()}</h2><p>${a.skills.map(esc).join(", ")}</p><p>${a.languages.map(esc).join(", ")}</p><p>${t(`Exp: ${a.years} years`, `अनुभव: ${a.years} वर्ष`)}</p><p class="c-rate">${cost(a)}</p></div><div class="c-side"><a class="c-chat ${a.status}" href="/astrologer?id=${a.id}#ask">${a.status === "offline" ? t("Offline", "ऑफ़लाइन") : t("Chat", "चैट")}</a>${wait(a)}</div></article>`;
 // The whole card opens the profile; links inside keep working on their own.
 export const wireCards = (box) => box.querySelectorAll("[data-open]").forEach((c) => (c.onclick = (ev) => { if (!ev.target.closest("a")) go(c.dataset.open); }));
 const badge = (s) => `<span class="c-badge c-${s}">${t(...STATUS[s])}</span>`;
@@ -56,10 +72,19 @@ const VIEW = {
     title: () => [t("Chat with <span>Astrologer</span>", "ज्योतिषी से <span>चैट करें</span>"), ""],
     async show({ root }) {
       const m = await me();
-      root.innerHTML = `${testNote(m)}${m.open_chat ? `<a class="k-card c-open" href="/chat?id=${m.open_chat}"><span><b>${t("Your chat is open", "आपकी चैट खुली है")}</b><small>${t("Tap to go back to it", "लौटने के लिए दबाएँ")}</small></span>${icon("arrow")}</a>` : ""}${m.user ? `<div class="c-balance"><span>${t("Available balance", "उपलब्ध राशि")} <b>${rupees(m.balance)}</b></span><a class="k-button" href="/wallet">${t("Recharge", "रिचार्ज")}</a></div>` : ""}<div class="c-tools" hidden><label class="c-find">${icon("search", 18)}<input type="search" placeholder="${t("Search name", "नाम खोजें")}" aria-label="${t("Search astrologers by name", "ज्योतिषी का नाम खोजें")}"></label><button type="button" class="c-pill" data-filter aria-expanded="false">${icon("filter", 18)}${t("Filter", "फ़िल्टर")}</button><div class="c-pills" role="group" aria-label="${t("Skill", "विद्या")}"></div></div><div class="k-card c-filters" hidden></div><div class="c-list" aria-live="polite"></div>`;
+      root.innerHTML = `${testNote(m)}${m.open_chat ? `<a class="k-card c-open" href="/chat?id=${m.open_chat}"><span><b>${t("Your chat is open", "आपकी चैट खुली है")}</b><small>${t("Tap to go back to it", "लौटने के लिए दबाएँ")}</small></span>${icon("arrow")}</a>` : ""}${m.user ? `<div class="c-balance"><span>${t("Available balance", "उपलब्ध राशि")} <b>${rupees(m.balance)}</b></span><a class="k-button" href="/wallet">${t("Recharge", "रिचार्ज")}</a></div>` : ""}<form class="k-card c-guide"><label for="need"><b>${t("Not sure whom to ask?", "किससे पूछें, पता नहीं?")}</b> ${t("Tell us in a few words.", "थोड़े शब्दों में बताएँ।")}</label><div><input id="need" maxlength="200" placeholder="${t("e.g. When will I get a new job?", "जैसे: नई नौकरी कब मिलेगी?")}"><button class="k-button k-primary" type="submit">${t("Suggest", "सुझाएँ")}</button></div><div data-fit aria-live="polite"></div></form><div class="c-tools" hidden><label class="c-find">${icon("search", 18)}<input type="search" placeholder="${t("Search name", "नाम खोजें")}" aria-label="${t("Search astrologers by name", "ज्योतिषी का नाम खोजें")}"></label><button type="button" class="c-pill" data-filter aria-expanded="false">${icon("filter", 18)}${t("Filter", "फ़िल्टर")}</button><div class="c-pills" role="group" aria-label="${t("Skill", "विद्या")}"></div></div><div class="k-card c-filters" hidden></div><div class="c-list" aria-live="polite"></div>`;
       const q = (x) => root.querySelector(x), list = q(".c-list"), bar = q(".c-tools"), filters = q(".c-filters");
       let rows = [], skill = "", name = "", tongue = "", only = false, sort = "";
       const SORT = { "": () => 0, low: (a, b) => a.rate - b.rate, high: (a, b) => b.rate - a.rate, exp: (a, b) => b.years - a.years, orders: (a, b) => b.chats - a.chats, rating: (a, b) => (b.rating || 0) - (a.rating || 0) };
+      const guide = q(".c-guide");
+      guide.onsubmit = (ev) => {
+        ev.preventDefault();
+        const words = guide.querySelector("input").value.trim(), box = guide.querySelector("[data-fit]"), topics = heard(words), found = suggest(rows, topics);
+        if (WORRY.test(words)) { box.innerHTML = `<p class="k-alert">${t("Please talk to someone right now. In India, call Tele-MANAS on", "कृपया अभी किसी से बात करें। भारत में टेली-मानस को कॉल करें:")} <a href="tel:14416"><u>14416</u></a>${t(". It’s free, day or night.", "। निःशुल्क, दिन-रात।")}</p>`; return; }
+        if (!words) return;
+        box.innerHTML = found.length ? `<p>${t("These astrologers help with", "ये ज्योतिषी मदद करते हैं:")} <b>${topics.map((x) => t(...TOPIC[x]).toLowerCase()).join(", ")}</b></p><div class="c-list">${found.map((x) => personCard(x.a)).join("")}</div>` : `<p>${topics.length ? t("Nobody on our list covers that yet. Try anyone who is online.", "अभी कोई इस विषय पर नहीं है। जो ऑनलाइन हैं उनसे पूछें।") : t("Tell us a little more, such as job, marriage or house.", "थोड़ा और बताएँ, जैसे नौकरी, विवाह या मकान।")}</p>`;
+        wireCards(box);
+      };
       const paint = () => {
         const shown = rows.filter((a) => (!skill || a.skills.includes(skill)) && (!tongue || a.languages.includes(tongue)) && (!only || a.status === "online") && a.name.toLowerCase().includes(name)).sort(SORT[sort]);
         list.innerHTML = shown.length ? shown.map(personCard).join("") : card("", `<div class="c-center"><h2>${rows.length ? t("No astrologer matches", "कोई ज्योतिषी नहीं मिला") : t("Our first astrologers are joining", "हमारे पहले ज्योतिषी जुड़ रहे हैं")}</h2><p>${rows.length ? t("Try another name or clear a filter.", "दूसरा नाम लिखें या फ़िल्टर हटाएँ।") : t("We check every astrologer before listing them. Until then, your free kundli is ready.", "सूची में आने से पहले हम हर ज्योतिषी की जाँच करते हैं। तब तक आपकी निःशुल्क कुंडली तैयार है।")}</p>${rows.length ? "" : `<div class="k-actions c-mid-actions"><a class="k-button k-primary" href="/birth-details">${t("Get Free Kundli", "निःशुल्क कुंडली पाएँ")}</a><a class="k-button" href="/join">${t("Sign up as Astrologer", "ज्योतिषी बनें")}</a></div>`}</div>`);
@@ -67,6 +92,7 @@ const VIEW = {
       };
       const load = async () => {
         rows = await api("/astrologers");
+        guide.hidden = !rows.length;
         if (rows.length && bar.hidden) {
           bar.hidden = false;
           const all = (k) => [...new Set(rows.flatMap((a) => a[k]))].sort();
@@ -90,9 +116,9 @@ const VIEW = {
     title: () => ["", ""],
     async show({ root, profiles, toast }) {
       const [a, m] = await Promise.all([api("/astrologers/" + encodeURIComponent(here().get("id"))), me()]);
-      const need = a.rate * m.min_minutes, free = m.user ? m.free : m.free_minutes > 0;
+      const need = a.rate * m.min_minutes, free = a.free_chat && (m.user ? m.free : m.free_minutes > 0);
       const why = a.status === "offline" ? t("Offline right now. Check back later.", "अभी ऑफ़लाइन हैं। बाद में देखें।") : m.open_chat ? t("Finish your open chat first.", "पहले अपनी खुली चैट समाप्त करें।") : m.user && !free && m.balance < need ? t(`To chat with ${esc(a.name)} you need a balance of ${m.min_minutes} minutes (${rupees(need)}).`, `${esc(a.name)} से चैट के लिए ${m.min_minutes} मिनट की राशि (${rupees(need)}) चाहिए।`) : "";
-      root.innerHTML = `${testNote(m)}` + card("", `<div class="c-profile">${face(a, "big")}<div><h1>${esc(a.name)} ${verified()}</h1><p>${a.skills.map(esc).join(", ")}</p><p>${a.languages.map(esc).join(", ")}</p><p>${t(`Exp: ${a.years} years`, `अनुभव: ${a.years} वर्ष`)}</p><p class="c-rate"><b>${rupees(a.rate)}</b>/${t("min", "मिनट")}</p></div></div><ul class="c-facts"><li><b>${a.chats}</b>${t("Orders", "ऑर्डर")}</li><li><b>${a.rating ? "★ " + a.rating : t("New", "नए")}</b>${a.reviews ? t(`${a.reviews} ratings`, `${a.reviews} रेटिंग`) : t("Rating", "रेटिंग")}</li><li><b>${badge(a.status)}</b>${a.wait && a.status !== "offline" ? t(`Wait ~ ${a.wait}m`, `प्रतीक्षा ~ ${a.wait} मि`) : t("Status", "स्थिति")}</li></ul><h2>${t("About me", "मेरे बारे में")}</h2><p class="c-bio">${esc(a.bio)}</p>`) +
+      root.innerHTML = `${testNote(m)}` + card("", `<div class="c-profile">${face(a, "big")}<div><h1>${esc(a.name)} ${verified()}</h1><p>${a.skills.map(esc).join(", ")}</p><p>${a.languages.map(esc).join(", ")}</p><p>${t(`Exp: ${a.years} years`, `अनुभव: ${a.years} वर्ष`)}</p><p class="c-rate">${cost(a)}</p>${a.offer_until ? `<p class="c-offer">${t("Offer until", "ऑफ़र")} ${esc(a.offer_until)}</p>` : ""}</div></div><ul class="c-facts"><li><b>${a.chats}</b>${t("Orders", "ऑर्डर")}</li><li><b>${a.rating ? "★ " + a.rating : t("New", "नए")}</b>${a.reviews ? t(`${a.reviews} ratings`, `${a.reviews} रेटिंग`) : t("Rating", "रेटिंग")}</li><li><b>${badge(a.status)}</b>${a.wait && a.status !== "offline" ? t(`Wait ~ ${a.wait}m`, `प्रतीक्षा ~ ${a.wait} मि`) : t("Status", "स्थिति")}</li></ul><h2>${t("About me", "मेरे बारे में")}</h2><p class="c-bio">${esc(a.bio)}</p>${a.topics.length ? `<h3>${t("Helps with", "इन विषयों में मदद")}</h3><p>${a.topics.map((x) => `<span class="c-badge">${t(...TOPIC[x])}</span>`).join(" ")}</p>` : ""}${a.method ? `<h3>${t("Method", "पद्धति")}</h3><p>${esc(a.method)}</p>` : ""}${a.avoid ? `<h3>${t("Doesn’t take", "नहीं लेते")}</h3><p>${esc(a.avoid)}</p>` : ""}${Object.values(a.hours).some((x) => x.length) ? `<h3>${t("Usual hours (India time)", "सामान्य समय (भारत)")}</h3><p>${[1, 2, 3, 4, 5, 6, 0].map((d, i) => (a.hours[i]?.length ? `${w.weekday(d).slice(0, w.getLang() === "en" ? 3 : 9)} ${a.hours[i].map((s) => s.join("–")).join(", ")}` : "")).filter(Boolean).join(" · ")}</p>` : ""}`) +
         (!m.user ? signIn(free ? t(`Your first ${m.free_minutes} minutes are free`, `आपके पहले ${m.free_minutes} मिनट निःशुल्क`) : t("Sign in to start a chat", "चैट के लिए साइन इन करें")) : why ? card("", `<div class="c-center"><p>${why}</p>${m.open_chat ? `<a class="k-button k-primary" href="/chat?id=${m.open_chat}">${t("Return to chat", "चैट पर लौटें")}</a>` : a.status === "offline" ? "" : `<a class="k-button k-primary" href="/wallet?next=${encodeURIComponent("/astrologer?id=" + a.id)}">${t("Recharge now", "अभी रिचार्ज करें")}</a>`}</div>`)
           : card(t("Chat Intake Form", "चैट फ़ॉर्म"), `<form class="k-form" id="ask"><div class="form-grid">${profiles.length ? `<label class="field full">${t("Use a saved profile", "सहेजी प्रोफ़ाइल चुनें")}<select data-p><option value="">${t("Enter new details", "नया विवरण भरें")}</option>${profiles.map((p) => `<option value="${esc(p.id)}">${esc(p.data.name)}</option>`).join("")}</select></label>` : ""}<label class="field full">${t("What would you like to ask?", "आप क्या पूछना चाहते हैं?")}<textarea name="topic" required maxlength="500" rows="3"></textarea></label>${momentFields()}${placeFields()}</div><p class="k-help">${free ? t(`Your first ${m.free_minutes} minutes are free. After that it’s ${rupees(a.rate)} a minute if you have money in your wallet; otherwise the chat ends.`, `पहले ${m.free_minutes} मिनट निःशुल्क। उसके बाद वॉलेट में पैसे हों तो ${rupees(a.rate)} प्रति मिनट, अन्यथा चैट समाप्त हो जाएगी।`) : t(`${rupees(a.rate)} a minute, charged as each minute begins.`, `${rupees(a.rate)} प्रति मिनट, हर मिनट शुरू होते ही कटेगा।`)} ${t("The astrologer sees your first name, question and birth details.", "ज्योतिषी को आपका पहला नाम, प्रश्न और जन्म विवरण दिखेगा।")}</p><button class="k-button k-primary" type="submit">${a.status === "busy" || a.waiting ? t("Join waitlist", "प्रतीक्षा सूची में जुड़ें") : t(`Start chat with ${esc(a.name)}`, `${esc(a.name)} से चैट शुरू करें`)}</button></form>`)) +
         card(t("Ratings and reviews", "रेटिंग और समीक्षाएँ"), a.latest.length ? a.latest.map((r) => `<div class="c-review"><p><b>${esc(r.name)}</b> <span class="c-stars">${"★".repeat(r.rating)}</span> <small>${when(r.ended)}</small></p>${r.review ? `<p>${esc(r.review)}</p>` : ""}</div>`).join("") : `<p>${t("No reviews yet. Only people who finished a chat here can leave one.", "अभी कोई समीक्षा नहीं। केवल यहाँ चैट पूरी करने वाले ही लिख सकते हैं।")}</p>`);
@@ -112,11 +138,12 @@ const VIEW = {
   "/chat": { title: () => ["", ""], show: chatRoom },
   "/my-chats": {
     title: () => [t("Order <span>History</span>", "ऑर्डर <span>इतिहास</span>"), ""],
-    async show({ root }) {
+    async show({ root, toast }) {
       const m = await me();
       if (!m.user) { root.innerHTML = signIn(t("Sign in to see your chats", "अपनी चैट देखने के लिए साइन इन करें")); return; }
-      const rows = await api("/chats");
-      root.innerHTML = card("", rows.length ? rows.map((c) => `<a class="c-row" href="/chat?id=${c.id}">${face(c.astrologer, "tiny")}<span><b>${esc(c.astrologer.name)}</b><small>${esc(c.topic)}</small></span><span>${when(c.created)}<small>${c.state === "ended" ? rupees(c.charged) : t(c.state === "missed" ? "Didn’t start" : "Open now", c.state === "missed" ? "शुरू नहीं हुई" : "अभी खुली")}</small></span></a>`).join("") : `<div class="c-center"><p>${t("Your chats will be kept here.", "आपकी चैट यहाँ रहेंगी।")}</p><a class="k-button k-primary" href="/consult">${t("Find an astrologer", "ज्योतिषी खोजें")}</a></div>`);
+      const [rows, mail] = await Promise.all([api("/chats"), api("/inbox")]);
+      root.innerHTML = (mail.length ? card(t("Messages for you", "आपके लिए संदेश"), mail.map((x) => `<div class="c-row"><span><b>${esc(x.name)}</b><small>${esc(x.body)}</small><small>${when(x.created)}</small></span><span class="k-actions"><a class="k-button" href="/astrologer?id=${x.astrologer}">${t("Reply in a chat", "चैट में उत्तर दें")}</a><button type="button" class="k-button" data-mute="${x.astrologer}" data-to="${x.muted ? "" : 1}">${x.muted ? t("Turn on", "चालू करें") : t("Turn off", "बंद करें")}</button></span></div>`).join("")) : "") + card("", rows.length ? rows.map((c) => `<a class="c-row" href="/chat?id=${c.id}">${face(c.astrologer, "tiny")}<span><b>${esc(c.astrologer.name)}</b><small>${esc(c.topic)}</small></span><span>${when(c.created)}<small>${c.state === "ended" ? rupees(c.charged) : t(c.state === "missed" ? "Didn’t start" : "Open now", c.state === "missed" ? "शुरू नहीं हुई" : "अभी खुली")}</small></span></a>`).join("") : `<div class="c-center"><p>${t("Your chats will be kept here.", "आपकी चैट यहाँ रहेंगी।")}</p><a class="k-button k-primary" href="/consult">${t("Find an astrologer", "ज्योतिषी खोजें")}</a></div>`);
+      root.querySelectorAll("[data-mute]").forEach((b) => (b.onclick = async () => { b.disabled = true; try { await api("/inbox/mute", { astrologer: b.dataset.mute, muted: !!b.dataset.to }); go("/my-chats"); } catch (err) { toast(err.message); } }));
     },
   },
   "/wallet": {
@@ -145,7 +172,7 @@ const VIEW = {
       const m = await me(), next = here().get("next"), target = next && /^\/[a-z]/.test(next) ? next : "/consult";
       if (m.user) {
         const u = m.user;
-        root.innerHTML = card(esc(u.name), `<p>${esc(u.email)}</p><div class="k-actions"><a class="k-button" href="/wallet">${t("Wallet", "वॉलेट")} ${rupees(m.balance)}</a><a class="k-button" href="/my-chats">${t("My chats", "मेरी चैट")}</a>${u.astrologer ? `<a class="k-button" href="/desk">${t("Astrologer desk", "ज्योतिषी डेस्क")}</a>` : ""}${u.admin ? '<a class="k-button" href="/admin">Admin</a>' : ""}<button type="button" class="k-button" data-out>${t("Sign out", "साइन आउट")}</button></div>`) +
+        root.innerHTML = card(esc(u.name), `<p>${esc(u.email)}</p><div class="k-actions"><a class="k-button" href="/wallet">${t("Wallet", "वॉलेट")} ${rupees(m.balance)}</a><a class="k-button" href="/my-chats">${t("My chats", "मेरी चैट")}</a>${u.astrologer ? `<a class="k-button" href="/desk">${t("Astrologer desk", "ज्योतिषी डेस्क")}</a>` : ""}${u.areas.length ? '<a class="k-button" href="/admin">Office</a>' : ""}<a class="k-button" href="/help">${t("Help", "सहायता")}</a><button type="button" class="k-button" data-out>${t("Sign out", "साइन आउट")}</button></div>`) +
           card("", `<details><summary>${t("Delete my account", "मेरा खाता हटाएँ")}</summary><p>${t("This removes your birth details, messages and reviews for good.", "इससे आपका जन्म विवरण, संदेश और समीक्षाएँ हमेशा के लिए हट जाएँगी।")}</p><form class="k-form" data-del>${field("password", t("Password", "पासवर्ड"), "password", "", 'required autocomplete="current-password"')}<button class="k-button" type="submit">${t("Delete account", "खाता हटाएँ")}</button></form></details>`) +
           (u.admin ? "" : `<details class="c-owner"><summary>Site owner</summary><form class="k-form" data-claim>${field("code", "Owner code", "password", "", 'required autocomplete="off"')}<button class="k-button" type="submit">Open admin</button></form></details>`);
         root.querySelector("[data-out]").onclick = async () => { await api("/logout", {}); go("/consult"); };
@@ -158,6 +185,19 @@ const VIEW = {
         card(t("Sign in", "साइन इन"), `<form class="k-form" data-in>${field("email", t("Email", "ईमेल"), "email", "", 'required autocomplete="email"')}${field("password", t("Password", "पासवर्ड"), "password", "", 'required autocomplete="current-password"')}<button class="k-button k-primary" type="submit">${t("Sign in", "साइन इन")}</button></form>`) + `</div>`;
       submitting(root.querySelector("[data-up]"), async (f) => { await api("/signup", { name: f.elements.name.value, email: f.elements.email.value, password: f.elements.password.value, adult: f.elements.adult.checked }); go(target); }, toast);
       submitting(root.querySelector("[data-in]"), async (f) => { await api("/login", { email: f.elements.email.value, password: f.elements.password.value }); go(target); }, toast);
+    },
+  },
+  "/help": {
+    title: () => [t("Help", "सहायता"), t("Write to us. We aim to answer within a day.", "हमें लिखें। हम एक दिन में उत्तर देने का प्रयास करते हैं।")],
+    async show({ root, toast, rerender }) {
+      const m = await me();
+      if (!m.user) { root.innerHTML = signIn(t("Sign in to write to us", "लिखने के लिए साइन इन करें")); return; }
+      const rows = await api("/tickets"), KIND = { payment: t("Payment or refund", "भुगतान या वापसी"), chat: t("A chat", "चैट"), account: t("My account", "मेरा खाता"), astrologer: t("Working as an astrologer", "ज्योतिषी का काम"), other: t("Something else", "कुछ और") };
+      root.innerHTML = card(t("New request", "नया अनुरोध"), `<form class="k-form" data-new><div class="form-grid"><label class="field">${t("About", "विषय")}<select name="kind">${Object.entries(KIND).map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select></label>${field("subject", t("In a few words", "संक्षेप में"), "text", "", 'required minlength="3" maxlength="120"')}<label class="field full">${t("What happened?", "क्या हुआ?")}<textarea name="body" rows="3" required minlength="5" maxlength="1500"></textarea></label></div><button class="k-button k-primary" type="submit">${t("Send", "भेजें")}</button></form>`) +
+        rows.map((k) => card(`${esc(k.subject)} <span class="c-badge ${k.state === "answered" ? "c-online" : ""}">${{ open: t("Sent", "भेजा"), answered: t("Answered", "उत्तर आया"), closed: t("Closed", "बंद") }[k.state]}</span>`, k.lines.map((l) => `<div class="c-row"><span><b>${l.team ? t("Our team", "हमारी टीम") : t("You", "आप")}</b><small>${esc(l.body)}</small></span><span>${when(l.created)}</span></div>`).join("") + `<form class="k-form" data-more="${k.id}"><label class="field">${t("Add a message", "संदेश जोड़ें")}<textarea name="body" rows="2" required maxlength="1500"></textarea></label><button class="k-button" type="submit">${t("Send", "भेजें")}</button></form>`)).join("");
+      const f = root.querySelector("[data-new]");
+      submitting(f, async () => { await api("/tickets", { kind: f.elements.kind.value, subject: f.elements.subject.value, body: f.elements.body.value }); toast(t("Sent. The reply will appear here.", "भेज दिया। उत्तर यहाँ आएगा।")); await rerender(); }, toast);
+      root.querySelectorAll("[data-more]").forEach((x) => submitting(x, async () => { await api("/tickets", { id: x.dataset.more, body: x.elements.body.value }); await rerender(); }, toast));
     },
   },
   "/how-it-works": {
@@ -182,6 +222,8 @@ const VIEW = {
         part(t("Privacy and safety", "गोपनीयता और सुरक्षा"), [
           t("The astrologer sees your first name, question and birth details, not your email. Phone numbers and links are hidden in messages.", "ज्योतिषी को आपका पहला नाम, प्रश्न और जन्म विवरण दिखता है, ईमेल नहीं। संदेशों में फ़ोन नंबर और लिंक छिपा दिए जाते हैं।"),
           t("Chats are stored so you can reread them. Deleting your account removes them.", "चैट सहेजी जाती है ताकि आप फिर पढ़ सकें। खाता हटाने पर वह मिट जाती है।"),
+          t("Our team may read a chat to settle a complaint or check quality. Each time is recorded.", "शिकायत या गुणवत्ता जाँच के लिए हमारी टीम चैट पढ़ सकती है। हर बार दर्ज होता है।"),
+          t("Your astrologer can keep private notes about your chats and send you one message after each. You can turn messages off.", "ज्योतिषी आपकी चैट पर निजी नोट रख सकते हैं और हर चैट के बाद एक संदेश भेज सकते हैं। आप इसे बंद कर सकते हैं।"),
           t("Astrologers are independent. Their guidance is not medical, legal or financial advice.", "ज्योतिषी स्वतंत्र हैं। उनकी सलाह चिकित्सा, कानूनी या वित्तीय सलाह नहीं है।"),
           t("If you’re thinking of harming yourself, call Tele-MANAS on 14416 in India, free and day or night.", "यदि स्वयं को हानि पहुँचाने के विचार आएँ तो भारत में टेली-मानस 14416 पर कॉल करें, निःशुल्क, दिन-रात।")]);
     },
@@ -251,6 +293,12 @@ async function chatRoom({ root, toast }) {
       root.innerHTML = `<section class="k-card c-room"><header>${who()}<div><h2>${other()}</h2><span class="c-clock" role="timer"></span></div><button type="button" class="k-button" data-end>${t("End", "समाप्त")}</button></header>${birth}<p class="k-alert c-low" hidden>${t("Under 2 minutes left.", "2 मिनट से कम शेष।")} <button type="button" class="k-button" data-add>${v.mode === "test" ? t("Add ₹100 test credits", "₹100 परीक्षण क्रेडिट जोड़ें") : t("Add ₹100", "₹100 जोड़ें")}</button></p><div class="c-help" hidden></div><div class="c-log" aria-live="polite"></div><form class="c-say"><input name="body" maxlength="2000" autocomplete="off" aria-label="${t("Message", "संदेश")}" placeholder="${t("Write a message", "संदेश लिखें")}"><button class="k-button k-primary" type="submit">${t("Send", "भेजें")}</button></form></section>`;
       root.querySelector("[data-add]").onclick = async (ev) => { ev.target.disabled = true; try { if (v.mode === "test") await api("/wallet/test", { amount: 10000 }); else await payRazorpay(10000); await load(); } catch (err) { toast(err.message); } ev.target.disabled = false; };
       const f = root.querySelector(".c-say");
+      if (v.me === "astrologer") api("/desk/profile").then((d) => {
+        const list = d.prefs.replies || [];
+        if (!list.length || !f.isConnected) return;
+        f.insertAdjacentHTML("beforebegin", `<div class="c-quick">${list.map((x, i) => `<button type="button" class="c-pill" data-i="${i}">${esc(x)}</button>`).join("")}</div>`);
+        root.querySelectorAll(".c-quick button").forEach((b) => (b.onclick = () => { f.elements.body.value = list[b.dataset.i]; f.elements.body.focus(); }));
+      }).catch(() => {});
       submitting(f, async () => {
         const body = f.elements.body.value.trim();
         if (!body) return;

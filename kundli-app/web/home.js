@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { server } from "/fields.js";
-import { t } from "/words.js";
+import { rashi, t } from "/words.js";
 import { icon, TOOLS } from "/shell.js";
 import { personCard, wireCards } from "/consult.js";
 
@@ -14,6 +14,7 @@ export function homePage(root) {
     <div class="h-cta"><a class="k-button k-primary" href="/consult">${icon("chat", 20)}${t("Chat with Astrologer", "ज्योतिषी से चैट करें")}</a><a class="k-button" href="/birth-details">${t("Get Free Kundli", "निःशुल्क कुंडली पाएँ")}</a></div></div>
     <div class="h-art" aria-hidden="true"><img src="/assets/kundli-emblem.webp" alt=""></div></section>
   <section class="h-block"><div class="h-tiles">${[["/consult", "chat", t("Chat with Astrologer", "ज्योतिषी से चैट")], ...T.slice(0, 3)].map(([h, i, l]) => `<a href="${h}"><span class="s-tile">${icon(i)}</span><b>${l}</b></a>`).join("")}</div></section>
+  <section class="h-block"><div class="h-head"><h2>${t("Today’s <span>Rashifal</span>", "आज का <span>राशिफल</span>")}</h2><a href="/rashifal">${t("All signs", "सभी राशियाँ")}</a></div><div class="h-signs">${[..."♈♉♊♋♌♍♎♏♐♑♒♓"].map((g, i) => `<a href="/rashifal?sign=${i}"><span class="d-glyph" aria-hidden="true">${g}\uFE0E</span><b>${rashi(i)}</b></a>`).join("")}</div></section>
   <section class="h-block" data-people hidden><div class="h-head"><h2>${t("Our <span>Astrologers</span>", "हमारे <span>ज्योतिषी</span>")}</h2><a href="/consult">${t("View all", "सभी देखें")}</a></div><div class="c-list"></div></section>
   <section class="h-block"><div class="h-head"><h2>${t("Free <span>Services</span>", "निःशुल्क <span>सेवाएँ</span>")}</h2></div><div class="h-services">${T.map(([h, i, l, s]) => `<a href="${h}"><span class="s-round">${icon(i, 26)}</span><b>${l}</b><small>${s}</small></a>`).join("")}</div></section>
   <section class="h-block"><div class="h-head"><h2>${t("Pick a <span>Tarot card</span>", "एक <span>टैरो कार्ड</span> चुनें")}</h2><a href="/tarot">${t("View all", "सभी देखें")}</a></div><div class="h-tarot">${TAROT().map(([h, l]) => `<a href="${h}"><span aria-hidden="true">${icon("tarot", 34)}</span><b>${l}</b></a>`).join("")}</div></section>
